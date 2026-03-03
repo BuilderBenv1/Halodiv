@@ -2,7 +2,7 @@ import './globals.css'
 
 export const metadata = {
   title: 'Halo Divisional Championship',
-  description: 'Season 1 - 5 Week Cycle',
+  description: 'Halo Divisional Championship',
   icons: {
     icon: '/favicon.png',
     apple: '/logo.png',

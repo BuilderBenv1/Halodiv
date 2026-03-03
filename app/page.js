@@ -3,11 +3,20 @@
 import { useState, useEffect } from 'react'
 import { supabase } from '../lib/supabase'
 
+const CURRENT_SEASON = 2
+
+const SEASON_CONFIG = {
+  1: { startDate: '2026-01-12T00:00:00Z', totalWeeks: 5, label: 'Season 1' },
+  2: { startDate: '2026-03-02T00:00:00Z', totalWeeks: 5, label: 'Season 2' },
+}
+
 const divisionInfo = {
   1: { name: 'Division One', color: '#FFD700' },
   2: { name: 'Division Two', color: '#C0C0C0' },
   3: { name: 'Division Three', color: '#CD7F32' },
   4: { name: 'Division Four', color: '#4A90A4' },
+  5: { name: 'Division Five', color: '#8B5CF6' },
+  6: { name: 'Division Six', color: '#EC4899' },
 }
 
 export default function Home() {
@@ -20,19 +29,20 @@ export default function Home() {
   const [loading, setLoading] = useState(true)
   const [isAdmin, setIsAdmin] = useState(false)
   const [selectedTeam, setSelectedTeam] = useState(null)
+  const [selectedSeason, setSelectedSeason] = useState(CURRENT_SEASON)
 
-  // Fetch data on mount
+  // Fetch data on mount and when season changes
   useEffect(() => {
     fetchData()
-  }, [])
+  }, [selectedSeason])
 
   const fetchData = async () => {
     setLoading(true)
     
     const [teamsRes, standingsRes, matchesRes, submissionsRes] = await Promise.all([
       supabase.from('teams').select('*').order('division').order('name'),
-      supabase.from('standings').select('*'),
-      supabase.from('matches').select('*').order('created_at', { ascending: false }),
+      supabase.from('standings').select('*').eq('season', selectedSeason),
+      supabase.from('matches').select('*').eq('season', selectedSeason).order('created_at', { ascending: false }),
       supabase.from('match_submissions').select('*').eq('status', 'pending').order('created_at', { ascending: false }),
     ])
 
@@ -62,6 +72,9 @@ export default function Home() {
     return matches.filter(m => m.division === divisionId)
   }
 
+  const divisions = [...new Set(teams.map(t => t.division))].sort((a, b) => a - b)
+  const seasonConfig = SEASON_CONFIG[selectedSeason]
+
   if (loading) {
     return (
       <div className="min-h-screen bg-[#0a0a0f] text-white flex items-center justify-center">
@@ -81,17 +94,26 @@ export default function Home() {
         
         <div className="relative max-w-6xl mx-auto px-4 py-6">
           <div className="flex items-center gap-4">
-            <img 
-              src="/logo.png" 
-              alt="HDC Logo" 
+            <img
+              src="/logo.png"
+              alt="HDC Logo"
               className="w-20 h-20 rounded-full"
             />
-            <div>
+            <div className="flex-1">
               <h1 className="text-3xl font-black tracking-tight bg-gradient-to-r from-cyan-400 to-blue-500 bg-clip-text text-transparent">
                 HALO DIVISIONAL CHAMPIONSHIP
               </h1>
-              <p className="text-cyan-500/60 text-sm tracking-widest uppercase">Season 1 • 5 Week Cycle</p>
+              <p className="text-cyan-500/60 text-sm tracking-widest uppercase">{seasonConfig.label} • {seasonConfig.totalWeeks} Week Cycle</p>
             </div>
+            <select
+              value={selectedSeason}
+              onChange={(e) => setSelectedSeason(Number(e.target.value))}
+              className="px-3 py-1.5 bg-white/5 border border-white/10 rounded-lg text-sm text-gray-300 hover:border-cyan-500/50 focus:outline-none focus:border-cyan-500"
+            >
+              {Object.entries(SEASON_CONFIG).map(([num, cfg]) => (
+                <option key={num} value={num}>{cfg.label}</option>
+              ))}
+            </select>
           </div>
         </div>
       </header>
@@ -134,45 +156,50 @@ export default function Home() {
       {/* Main Content */}
       <main className="max-w-6xl mx-auto px-4 py-8">
         {view === 'standings' && !selectedTeam && (
-          <StandingsView 
+          <StandingsView
             selectedDivision={selectedDivision}
             setSelectedDivision={setSelectedDivision}
             standings={getDivisionStandings(selectedDivision)}
             matches={getDivisionMatches(selectedDivision)}
             getTeamName={getTeamName}
             onTeamClick={setSelectedTeam}
+            divisions={divisions}
           />
         )}
 
         {view === 'standings' && selectedTeam && (
-          <TeamView 
+          <TeamView
             team={selectedTeam}
             matches={matches}
             getTeamName={getTeamName}
             onBack={() => setSelectedTeam(null)}
+            season={selectedSeason}
           />
         )}
 
         {view === 'submit' && (
-          <SubmitResultForm 
+          <SubmitResultForm
             teams={teams}
             onSubmitSuccess={fetchData}
+            season={selectedSeason}
           />
         )}
 
         {view === 'fixtures' && (
-          <FixturesView 
+          <FixturesView
             selectedDivision={selectedDivision}
             setSelectedDivision={setSelectedDivision}
             teams={teams}
             getTeamName={getTeamName}
+            season={selectedSeason}
           />
         )}
 
         {view === 'leaderboards' && (
-          <LeaderboardsView 
+          <LeaderboardsView
             selectedDivision={selectedDivision}
             setSelectedDivision={setSelectedDivision}
+            season={selectedSeason}
           />
         )}
 
@@ -181,13 +208,14 @@ export default function Home() {
         )}
 
         {view === 'admin' && (
-          <AdminPanel 
+          <AdminPanel
             isAdmin={isAdmin}
             setIsAdmin={setIsAdmin}
             pendingSubmissions={pendingSubmissions}
             teams={teams}
             getTeamName={getTeamName}
             onDataChange={fetchData}
+            season={selectedSeason}
           />
         )}
       </main>
@@ -231,7 +259,7 @@ export default function Home() {
 
           {/* Copyright */}
           <div className="text-center text-gray-600 text-sm">
-            Halo Divisional Championship • Season 1
+            Halo Divisional Championship • {seasonConfig.label}
           </div>
         </div>
       </footer>
@@ -424,21 +452,21 @@ function GetInvolvedView() {
 }
 
 // Standings View Component
-function StandingsView({ selectedDivision, setSelectedDivision, standings, matches, getTeamName, onTeamClick }) {
+function StandingsView({ selectedDivision, setSelectedDivision, standings, matches, getTeamName, onTeamClick, divisions }) {
   return (
     <div className="space-y-8">
       {/* Division Tabs */}
       <div className="flex gap-2 flex-wrap">
-        {[1, 2, 3, 4].map(div => (
+        {divisions.map(div => (
           <button
             key={div}
             onClick={() => setSelectedDivision(div)}
             className={`px-5 py-2.5 rounded-lg font-semibold text-sm transition-all
-              ${selectedDivision === div 
-                ? 'bg-gradient-to-r from-cyan-500 to-blue-600 text-white shadow-lg shadow-cyan-500/25' 
+              ${selectedDivision === div
+                ? 'bg-gradient-to-r from-cyan-500 to-blue-600 text-white shadow-lg shadow-cyan-500/25'
                 : 'bg-white/5 text-gray-400 hover:bg-white/10 hover:text-white'}`}
           >
-            {divisionInfo[div].name}
+            {divisionInfo[div]?.name || `Division ${div}`}
           </button>
         ))}
       </div>
@@ -447,11 +475,11 @@ function StandingsView({ selectedDivision, setSelectedDivision, standings, match
       <div className="bg-gradient-to-b from-white/5 to-transparent rounded-xl border border-white/10 overflow-hidden">
         <div className="p-6 border-b border-white/10">
           <h2 className="text-xl font-bold flex items-center gap-3">
-            <span 
-              className="w-3 h-3 rounded-full" 
-              style={{ backgroundColor: divisionInfo[selectedDivision].color }}
+            <span
+              className="w-3 h-3 rounded-full"
+              style={{ backgroundColor: divisionInfo[selectedDivision]?.color || '#4A90A4' }}
             />
-            {divisionInfo[selectedDivision].name}
+            {divisionInfo[selectedDivision]?.name || `Division ${selectedDivision}`}
           </h2>
           <p className="text-gray-500 text-sm mt-1">
             Bo5 series • Map differential tiebreaker
@@ -539,7 +567,7 @@ function StandingsView({ selectedDivision, setSelectedDivision, standings, match
 }
 
 // Team View Component
-function TeamView({ team, matches, getTeamName, onBack }) {
+function TeamView({ team, matches, getTeamName, onBack, season }) {
   const [rosterStats, setRosterStats] = useState([])
   const [expandedMatch, setExpandedMatch] = useState(null)
   const [matchGames, setMatchGames] = useState({})
@@ -561,6 +589,7 @@ function TeamView({ team, matches, getTeamName, onBack }) {
       .from('player_stats')
       .select('*')
       .eq('team_id', team.id)
+      .eq('season', season)
     
     if (stats && stats.length > 0) {
       // Aggregate by player
@@ -810,37 +839,40 @@ function TeamView({ team, matches, getTeamName, onBack }) {
 
 // Submit Result Form Component
 // Helper function to calculate current week and available weeks
-function getWeekInfo() {
-  const WEEK_1_START = new Date('2026-01-12T00:00:00Z') // Monday Jan 12, 2026
+function getWeekInfo(season = CURRENT_SEASON) {
+  const config = SEASON_CONFIG[season]
+  const WEEK_1_START = new Date(config.startDate)
   const WEEK_DURATION = 7 // 7 days per week cycle
   const OVERLAP_DAYS = 2 // Show previous week for 2 extra days
-  
+  const MAX_WEEKS = config.totalWeeks
+
   const now = new Date()
   const daysSinceStart = Math.floor((now - WEEK_1_START) / (1000 * 60 * 60 * 24))
-  
+
   // Current week number (1-indexed)
-  const currentWeek = Math.max(1, Math.min(5, Math.floor(daysSinceStart / WEEK_DURATION) + 1))
-  
+  const currentWeek = Math.max(1, Math.min(MAX_WEEKS, Math.floor(daysSinceStart / WEEK_DURATION) + 1))
+
   // Days into current week
   const daysIntoWeek = daysSinceStart % WEEK_DURATION
-  
+
   // Available weeks for submission
   const availableWeeks = [currentWeek]
-  
+
   // If we're in the first OVERLAP_DAYS of a new week, also show previous week
   if (currentWeek > 1 && daysIntoWeek < OVERLAP_DAYS) {
     availableWeeks.unshift(currentWeek - 1)
   }
-  
+
   return {
     currentWeek,
-    availableWeeks: availableWeeks.filter(w => w >= 1 && w <= 5),
-    daysIntoWeek
+    availableWeeks: availableWeeks.filter(w => w >= 1 && w <= MAX_WEEKS),
+    daysIntoWeek,
+    totalWeeks: MAX_WEEKS,
   }
 }
 
-function SubmitResultForm({ teams, onSubmitSuccess }) {
-  const weekInfo = getWeekInfo()
+function SubmitResultForm({ teams, onSubmitSuccess, season }) {
+  const weekInfo = getWeekInfo(season)
   
   return (
     <div className="max-w-xl mx-auto">
@@ -862,13 +894,13 @@ function SubmitResultForm({ teams, onSubmitSuccess }) {
         </div>
       </div>
 
-      <LeafStatsUpload teams={teams} onSuccess={onSubmitSuccess} availableWeeks={weekInfo.availableWeeks} defaultWeek={weekInfo.currentWeek} />
+      <LeafStatsUpload teams={teams} onSuccess={onSubmitSuccess} availableWeeks={weekInfo.availableWeeks} defaultWeek={weekInfo.currentWeek} season={season} totalWeeks={weekInfo.totalWeeks} />
     </div>
   )
 }
 
 // Admin Panel Component
-function AdminPanel({ isAdmin, setIsAdmin, pendingSubmissions, teams, getTeamName, onDataChange }) {
+function AdminPanel({ isAdmin, setIsAdmin, pendingSubmissions, teams, getTeamName, onDataChange, season }) {
   const [adminKey, setAdminKey] = useState('')
   const [disputedSubmissions, setDisputedSubmissions] = useState([])
 
@@ -905,6 +937,7 @@ function AdminPanel({ isAdmin, setIsAdmin, pendingSubmissions, teams, getTeamNam
       team1_maps: isTeam1First ? submission.team1_maps : submission.team2_maps,
       team2_maps: isTeam1First ? submission.team2_maps : submission.team1_maps,
       admin_approved: true,
+      season,
     })
 
     if (!error) {
@@ -1046,33 +1079,34 @@ function AdminPanel({ isAdmin, setIsAdmin, pendingSubmissions, teams, getTeamNam
       </div>
 
       {/* Confirmed Matches - Admin can delete */}
-      <AdminMatchList teams={teams} getTeamName={getTeamName} onDataChange={onDataChange} />
+      <AdminMatchList teams={teams} getTeamName={getTeamName} onDataChange={onDataChange} season={season} />
 
       {/* Stats Upload */}
-      <AdminStatsUpload teams={teams} onSuccess={onDataChange} />
+      <AdminStatsUpload teams={teams} onSuccess={onDataChange} season={season} />
 
       {/* Leaf Stats Upload */}
-      <LeafStatsUpload teams={teams} onSuccess={onDataChange} />
+      <LeafStatsUpload teams={teams} onSuccess={onDataChange} season={season} />
 
       {/* Quick Add */}
-      <AdminQuickAdd teams={teams} onSuccess={onDataChange} />
+      <AdminQuickAdd teams={teams} onSuccess={onDataChange} season={season} />
     </div>
   )
 }
 
 // Admin Match List Component - for deleting confirmed matches
-function AdminMatchList({ teams, getTeamName, onDataChange }) {
+function AdminMatchList({ teams, getTeamName, onDataChange, season }) {
   const [matches, setMatches] = useState([])
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     fetchMatches()
-  }, [])
+  }, [season])
 
   const fetchMatches = async () => {
     const { data } = await supabase
       .from('matches')
       .select('*')
+      .eq('season', season)
       .order('created_at', { ascending: false })
       .limit(20)
     
@@ -1133,7 +1167,7 @@ function AdminMatchList({ teams, getTeamName, onDataChange }) {
 }
 
 // Admin Quick Add Component
-function AdminQuickAdd({ teams, onSuccess }) {
+function AdminQuickAdd({ teams, onSuccess, season }) {
   const [division, setDivision] = useState(1)
   const [team1Id, setTeam1Id] = useState('')
   const [team2Id, setTeam2Id] = useState('')
@@ -1141,14 +1175,16 @@ function AdminQuickAdd({ teams, onSuccess }) {
   const [team2Maps, setTeam2Maps] = useState(0)
   const [week, setWeek] = useState(1)
 
+  const divisions = [...new Set(teams.map(t => t.division))].sort((a, b) => a - b)
   const divTeams = teams.filter(t => t.division === division)
+  const totalWeeks = SEASON_CONFIG[season]?.totalWeeks || 4
 
   const handleAdd = async () => {
     if (!team1Id || !team2Id || team1Id === team2Id) return
 
     const sortedIds = [team1Id, team2Id].sort()
     const isTeam1First = team1Id === sortedIds[0]
-    
+
     const { error } = await supabase.from('matches').insert({
       division,
       week,
@@ -1157,6 +1193,7 @@ function AdminQuickAdd({ teams, onSuccess }) {
       team1_maps: isTeam1First ? team1Maps : team2Maps,
       team2_maps: isTeam1First ? team2Maps : team1Maps,
       admin_approved: true,
+      season,
     })
 
     if (!error) {
@@ -1174,22 +1211,21 @@ function AdminQuickAdd({ teams, onSuccess }) {
       </div>
       <div className="p-6 space-y-4">
         <div className="grid grid-cols-2 gap-4">
-          <select 
-            value={division} 
+          <select
+            value={division}
             onChange={(e) => { setDivision(Number(e.target.value)); setTeam1Id(''); setTeam2Id(''); }}
             className="px-4 py-2 bg-[#1a1a2e] border border-white/10 rounded-lg text-white"
           >
-            <option value={1}>Division One</option>
-            <option value={2}>Division Two</option>
-            <option value={3}>Division Three</option>
-            <option value={4}>Division Four</option>
+            {divisions.map(div => (
+              <option key={div} value={div}>{divisionInfo[div]?.name || `Division ${div}`}</option>
+            ))}
           </select>
-          <select 
-            value={week} 
+          <select
+            value={week}
             onChange={(e) => setWeek(Number(e.target.value))}
             className="px-4 py-2 bg-[#1a1a2e] border border-white/10 rounded-lg text-white"
           >
-            {[1, 2, 3, 4, 5].map(w => <option key={w} value={w}>Week {w}</option>)}
+            {Array.from({ length: totalWeeks }, (_, i) => i + 1).map(w => <option key={w} value={w}>Week {w}</option>)}
           </select>
         </div>
         <div className="grid grid-cols-5 gap-2 items-center">
@@ -1231,7 +1267,7 @@ function AdminQuickAdd({ teams, onSuccess }) {
 }
 
 // Admin Stats Upload Component
-function AdminStatsUpload({ teams, onSuccess }) {
+function AdminStatsUpload({ teams, onSuccess, season }) {
   const [file, setFile] = useState(null)
   const [division, setDivision] = useState(1)
   const [week, setWeek] = useState(1)
@@ -1305,6 +1341,7 @@ function AdminStatsUpload({ teams, onSuccess }) {
       const { data: existingStats } = await supabase
         .from('player_stats')
         .select('player_gamertag, team_id')
+        .eq('season', season)
         .in('team_id', divTeams.map(t => t.id))
       
       // Build a map of gamertag -> team_id from historical data
@@ -1398,6 +1435,7 @@ function AdminStatsUpload({ teams, onSuccess }) {
       const { data: existingMatches } = await supabase
         .from('matches')
         .select('id')
+        .eq('season', season)
         .eq('division', division)
         .eq('week', week)
         .eq('team1_id', sortedIds[0])
@@ -1421,6 +1459,7 @@ function AdminStatsUpload({ teams, onSuccess }) {
           team1_maps: isTeam0First ? preview.team0Wins : preview.team1Wins,
           team2_maps: isTeam0First ? preview.team1Wins : preview.team0Wins,
           admin_approved: true,
+          season,
         }).select().single()
 
         if (matchError) throw matchError
@@ -1442,6 +1481,7 @@ function AdminStatsUpload({ teams, onSuccess }) {
           winner_team_id: gameWinner.id,
           duration: game.duration,
           halo_game_id: String(game.gameId),
+          season,
         }).select().single()
 
         if (gameError) throw gameError
@@ -1464,6 +1504,7 @@ function AdminStatsUpload({ teams, onSuccess }) {
             headshots: p.headshots,
             shots_fired: p.shotsFired,
             shots_landed: p.shotsLanded,
+            season,
           }
         })
 
@@ -1490,22 +1531,21 @@ function AdminStatsUpload({ teams, onSuccess }) {
       </div>
       <div className="p-6 space-y-4">
         <div className="grid grid-cols-2 gap-4">
-          <select 
-            value={division} 
+          <select
+            value={division}
             onChange={(e) => setDivision(Number(e.target.value))}
             className="px-4 py-2 bg-[#1a1a2e] border border-white/10 rounded-lg text-white"
           >
-            <option value={1}>Division One</option>
-            <option value={2}>Division Two</option>
-            <option value={3}>Division Three</option>
-            <option value={4}>Division Four</option>
+            {[...new Set(teams.map(t => t.division))].sort((a, b) => a - b).map(div => (
+              <option key={div} value={div}>{divisionInfo[div]?.name || `Division ${div}`}</option>
+            ))}
           </select>
-          <select 
-            value={week} 
+          <select
+            value={week}
             onChange={(e) => setWeek(Number(e.target.value))}
             className="px-4 py-2 bg-[#1a1a2e] border border-white/10 rounded-lg text-white"
           >
-            {[1, 2, 3, 4, 5].map(w => <option key={w} value={w}>Week {w}</option>)}
+            {Array.from({ length: SEASON_CONFIG[season]?.totalWeeks || 4 }, (_, i) => i + 1).map(w => <option key={w} value={w}>Week {w}</option>)}
           </select>
         </div>
 
@@ -1620,7 +1660,9 @@ function AdminStatsUpload({ teams, onSuccess }) {
 }
 
 // Leaf Scrim Import Component
-function LeafStatsUpload({ teams, onSuccess, showDivisionSelect = true, availableWeeks = [1, 2, 3, 4, 5], defaultWeek = 1 }) {
+function LeafStatsUpload({ teams, onSuccess, showDivisionSelect = true, availableWeeks, defaultWeek = 1, season = CURRENT_SEASON, totalWeeks }) {
+  const effectiveTotalWeeks = totalWeeks || SEASON_CONFIG[season]?.totalWeeks || 4
+  const effectiveAvailableWeeks = availableWeeks || Array.from({ length: effectiveTotalWeeks }, (_, i) => i + 1)
   const [scrimUrl, setScrimUrl] = useState('')
   const [division, setDivision] = useState(null) // null = auto-detect
   const [week, setWeek] = useState(defaultWeek)
@@ -1660,6 +1702,7 @@ function LeafStatsUpload({ teams, onSuccess, showDivisionSelect = true, availabl
       const { data: existingStats } = await supabase
         .from('player_stats')
         .select('player_gamertag, team_id')
+        .eq('season', season)
 
       const gamertagToTeam = {}
       existingStats?.forEach(s => {
@@ -1744,6 +1787,7 @@ function LeafStatsUpload({ teams, onSuccess, showDivisionSelect = true, availabl
       const { data: existingMatches, error: findError } = await supabase
         .from('matches')
         .select('id, team1_id, team2_id, team1_maps, team2_maps')
+        .eq('season', season)
         .eq('division', uploadDivision)
         .eq('week', week)
         .or(`and(team1_id.eq.${team0Id},team2_id.eq.${team1Id}),and(team1_id.eq.${team1Id},team2_id.eq.${team0Id})`)
@@ -1804,6 +1848,7 @@ function LeafStatsUpload({ teams, onSuccess, showDivisionSelect = true, availabl
           team1_maps: preview.team0Wins,
           team2_maps: preview.team1Wins,
           admin_approved: true,
+          season,
         }
         console.log('Inserting new match:', insertData)
         
@@ -1833,6 +1878,7 @@ function LeafStatsUpload({ teams, onSuccess, showDivisionSelect = true, availabl
           winner_team_id: gameWinner.id,
           duration: game.duration,
           halo_game_id: game.matchId,
+          season,
         }
         console.log(`Game ${i + 1}:`, gameData)
         
@@ -1872,6 +1918,7 @@ function LeafStatsUpload({ teams, onSuccess, showDivisionSelect = true, availabl
             damage_taken: p.damageTaken,
             shots_fired: p.shotsFired,
             shots_landed: p.shotsLanded,
+            season,
           }
         })
 
@@ -1907,23 +1954,22 @@ function LeafStatsUpload({ teams, onSuccess, showDivisionSelect = true, availabl
       </div>
       <div className="p-6 space-y-4">
         <div className="grid grid-cols-2 gap-4">
-          <select 
-            value={division || ''} 
+          <select
+            value={division || ''}
             onChange={(e) => setDivision(e.target.value ? Number(e.target.value) : null)}
             className="px-4 py-2 bg-[#1a1a2e] border border-white/10 rounded-lg text-white"
           >
             <option value="">Auto-detect Division</option>
-            <option value={1}>Division One</option>
-            <option value={2}>Division Two</option>
-            <option value={3}>Division Three</option>
-            <option value={4}>Division Four</option>
+            {[...new Set(teams.map(t => t.division))].sort((a, b) => a - b).map(div => (
+              <option key={div} value={div}>{divisionInfo[div]?.name || `Division ${div}`}</option>
+            ))}
           </select>
-          <select 
-            value={week} 
+          <select
+            value={week}
             onChange={(e) => setWeek(Number(e.target.value))}
             className="px-4 py-2 bg-[#1a1a2e] border border-white/10 rounded-lg text-white"
           >
-            {[1, 2, 3, 4, 5].map(w => <option key={w} value={w}>Week {w}{!availableWeeks.includes(w) ? ' (past)' : ''}</option>)}
+            {Array.from({ length: effectiveTotalWeeks }, (_, i) => i + 1).map(w => <option key={w} value={w}>Week {w}{!effectiveAvailableWeeks.includes(w) ? ' (past)' : ''}</option>)}
           </select>
         </div>
 
@@ -2059,16 +2105,18 @@ function LeafStatsUpload({ teams, onSuccess, showDivisionSelect = true, availabl
 }
 
 // Fixtures View Component
-function FixturesView({ selectedDivision, setSelectedDivision, teams, getTeamName }) {
+function FixturesView({ selectedDivision, setSelectedDivision, teams, getTeamName, season }) {
   const [fixtures, setFixtures] = useState([])
   const [matches, setMatches] = useState([])
   const [selectedWeek, setSelectedWeek] = useState(1)
   const [expandedFixture, setExpandedFixture] = useState(null)
   const [loading, setLoading] = useState(true)
+  const divisions = [...new Set(teams.map(t => t.division))].sort((a, b) => a - b)
+  const totalWeeks = SEASON_CONFIG[season]?.totalWeeks || 4
 
   useEffect(() => {
     fetchFixtures()
-  }, [selectedDivision])
+  }, [selectedDivision, season])
 
   const fetchFixtures = async () => {
     setLoading(true)
@@ -2077,12 +2125,14 @@ function FixturesView({ selectedDivision, setSelectedDivision, teams, getTeamNam
         .from('fixtures')
         .select('*')
         .eq('division', selectedDivision)
+        .eq('season', season)
         .order('week')
         .order('created_at'),
       supabase
         .from('matches')
         .select('*')
         .eq('division', selectedDivision)
+        .eq('season', season)
     ])
     
     if (fixturesRes.data) setFixtures(fixturesRes.data)
@@ -2105,29 +2155,29 @@ function FixturesView({ selectedDivision, setSelectedDivision, teams, getTeamNam
     <div className="space-y-8">
       {/* Division Tabs */}
       <div className="flex gap-2 flex-wrap">
-        {[1, 2, 3, 4].map(div => (
+        {divisions.map(div => (
           <button
             key={div}
             onClick={() => setSelectedDivision(div)}
             className={`px-5 py-2.5 rounded-lg font-semibold text-sm transition-all
-              ${selectedDivision === div 
-                ? 'bg-gradient-to-r from-cyan-500 to-blue-600 text-white shadow-lg shadow-cyan-500/25' 
+              ${selectedDivision === div
+                ? 'bg-gradient-to-r from-cyan-500 to-blue-600 text-white shadow-lg shadow-cyan-500/25'
                 : 'bg-white/5 text-gray-400 hover:bg-white/10 hover:text-white'}`}
           >
-            {divisionInfo[div].name}
+            {divisionInfo[div]?.name || `Division ${div}`}
           </button>
         ))}
       </div>
 
       {/* Week Tabs */}
       <div className="flex gap-2">
-        {[1, 2, 3, 4, 5].map(week => (
+        {Array.from({ length: totalWeeks }, (_, i) => i + 1).map(week => (
           <button
             key={week}
             onClick={() => setSelectedWeek(week)}
             className={`px-4 py-2 rounded-lg font-semibold text-sm transition-all
-              ${selectedWeek === week 
-                ? 'bg-white/20 text-white' 
+              ${selectedWeek === week
+                ? 'bg-white/20 text-white'
                 : 'bg-white/5 text-gray-400 hover:bg-white/10'}`}
           >
             Week {week}
@@ -2138,7 +2188,7 @@ function FixturesView({ selectedDivision, setSelectedDivision, teams, getTeamNam
       {/* Fixtures List */}
       <div className="bg-gradient-to-b from-white/5 to-transparent rounded-xl border border-white/10 overflow-hidden">
         <div className="p-6 border-b border-white/10">
-          <h2 className="text-xl font-bold">{divisionInfo[selectedDivision].name} - Week {selectedWeek}</h2>
+          <h2 className="text-xl font-bold">{divisionInfo[selectedDivision]?.name || `Division ${selectedDivision}`} - Week {selectedWeek}</h2>
           <p className="text-gray-500 text-sm mt-1">
             {weekFixtures.length} fixtures scheduled
           </p>
@@ -2361,14 +2411,14 @@ function FixtureDetails({ matchId, teams, getTeamName }) {
 }
 
 // Leaderboards View Component
-function LeaderboardsView({ selectedDivision, setSelectedDivision }) {
+function LeaderboardsView({ selectedDivision, setSelectedDivision, season }) {
   const [leaderboard, setLeaderboard] = useState([])
   const [sortBy, setSortBy] = useState('overall_kd')
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     fetchLeaderboard()
-  }, [selectedDivision])
+  }, [selectedDivision, season])
 
   const fetchLeaderboard = async () => {
     setLoading(true)
@@ -2376,6 +2426,7 @@ function LeaderboardsView({ selectedDivision, setSelectedDivision }) {
       .from('division_leaderboards')
       .select('*')
       .eq('division', selectedDivision)
+      .eq('season', season)
     
     if (data) setLeaderboard(data)
     setLoading(false)
@@ -2396,16 +2447,16 @@ function LeaderboardsView({ selectedDivision, setSelectedDivision }) {
     <div className="space-y-8">
       {/* Division Tabs */}
       <div className="flex gap-2 flex-wrap">
-        {[1, 2, 3, 4].map(div => (
+        {Object.keys(divisionInfo).map(Number).map(div => (
           <button
             key={div}
             onClick={() => setSelectedDivision(div)}
             className={`px-5 py-2.5 rounded-lg font-semibold text-sm transition-all
-              ${selectedDivision === div 
-                ? 'bg-gradient-to-r from-cyan-500 to-blue-600 text-white shadow-lg shadow-cyan-500/25' 
+              ${selectedDivision === div
+                ? 'bg-gradient-to-r from-cyan-500 to-blue-600 text-white shadow-lg shadow-cyan-500/25'
                 : 'bg-white/5 text-gray-400 hover:bg-white/10 hover:text-white'}`}
           >
-            {divisionInfo[div].name}
+            {divisionInfo[div]?.name || `Division ${div}`}
           </button>
         ))}
       </div>
@@ -2413,7 +2464,7 @@ function LeaderboardsView({ selectedDivision, setSelectedDivision }) {
       {/* Leaderboard Table */}
       <div className="bg-gradient-to-b from-white/5 to-transparent rounded-xl border border-white/10 overflow-hidden">
         <div className="p-6 border-b border-white/10">
-          <h2 className="text-xl font-bold">{divisionInfo[selectedDivision].name} Leaderboard</h2>
+          <h2 className="text-xl font-bold">{divisionInfo[selectedDivision]?.name || `Division ${selectedDivision}`} Leaderboard</h2>
           <p className="text-gray-500 text-sm mt-1">
             Player stats aggregated across all matches
           </p>
