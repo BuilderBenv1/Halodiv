@@ -2125,7 +2125,6 @@ function FixturesView({ selectedDivision, setSelectedDivision, teams, getTeamNam
         .from('fixtures')
         .select('*')
         .eq('division', selectedDivision)
-        .eq('season', season)
         .order('week')
         .order('created_at'),
       supabase
