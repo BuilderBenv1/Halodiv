@@ -74,14 +74,21 @@ export async function POST(request) {
       return NextResponse.json({ error: 'No valid games found after filtering' }, { status: 400 })
     }
     
-    // Identify teams from first game
-    const firstGame = validGames[0]
-    const teamAGamertags = firstGame.winningGamertags
-    const teamBGamertags = firstGame.losingGamertags
+    // Identify teams from a game that has clear winners (not incomplete/merged games)
+    // Find a game where winningGamertags has players
+    const gameWithWinners = validGames.find(g => 
+      g.winningGamertags && g.winningGamertags.length > 0 && 
+      g.losingGamertags && g.losingGamertags.length > 0
+    ) || validGames[0]
+    
+    const teamAGamertags = gameWithWinners.winningGamertags || []
+    const teamBGamertags = gameWithWinners.losingGamertags || []
     
     // Process games to track which team won each
     const gamesWithTeams = validGames.map(game => {
-      const teamAWon = game.winningGamertags.some(gt => 
+      // Check if game's winners match Team A
+      const gameWinners = game.winningGamertags || []
+      const teamAWon = gameWinners.some(gt => 
         teamAGamertags.map(t => t.toLowerCase()).includes(gt.toLowerCase())
       )
       
