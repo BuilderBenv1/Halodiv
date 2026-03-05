@@ -232,6 +232,12 @@ export default function Home() {
             <a href="https://xcloudbot.co.uk" target="_blank" rel="noopener noreferrer" className="text-gray-400 hover:text-white transition-colors font-semibold">
               xCloudBot.co.uk
             </a>
+            <a href="https://www.player1protocol.io/" target="_blank" rel="noopener noreferrer" className="text-gray-400 hover:text-white transition-colors font-semibold">
+              Player1Protocol.io
+            </a>
+            <a href="https://agentproof.sh/" target="_blank" rel="noopener noreferrer" className="text-gray-400 hover:text-white transition-colors font-semibold">
+              AgentProof.sh
+            </a>
           </div>
 
           {/* Get Involved */}
