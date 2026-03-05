@@ -66,7 +66,8 @@ export async function POST(request) {
     // Filter out void games (0-0 or very short games)
     const validGames = mergedGames.filter(g => {
       const totalKills = g.players.reduce((sum, p) => sum + p.kills, 0)
-      return totalKills > 0 && g.winnerScore > 0
+      // Keep game if it has kills OR has a non-zero score
+      return totalKills > 0 || g.winnerScore > 0 || g.loserScore > 0
     })
     
     if (validGames.length === 0) {
@@ -319,9 +320,16 @@ function mergeOddballGames(games) {
   // Combine match IDs
   base.matchId = games.map(g => g.matchId).join('_merged_')
   
-  // For Oddball, we need to track which team got which points
-  // The winningGamertags from game 0 define "Team A"
-  const teamAGamertags = games[0].winningGamertags.map(g => g.toLowerCase())
+  // Find the first game with actual winners to define Team A
+  const gameWithWinners = games.find(g => g.winningGamertags && g.winningGamertags.length > 0) || games[0]
+  const teamAGamertags = (gameWithWinners.winningGamertags || []).map(g => g.toLowerCase())
+  
+  // If we still have no team A gamertags, use players from first game's players list
+  if (teamAGamertags.length === 0 && games[0].players && games[0].players.length > 0) {
+    // Take first 4 players as Team A
+    const halfPlayers = Math.ceil(games[0].players.length / 2)
+    games[0].players.slice(0, halfPlayers).forEach(p => teamAGamertags.push(p.gamertag.toLowerCase()))
+  }
   
   let teamAPoints = 0
   let teamBPoints = 0
