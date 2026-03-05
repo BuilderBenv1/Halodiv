@@ -175,17 +175,20 @@ function mergeSplitGames(games) {
         // 1. Having multiple games on same map+variant
         // 2. Neither team has a clearly "complete" score
         
-        // If we have exactly 2 Oddball games on same map, likely a restart - merge them
-        if (gamesGroup.length === 2) {
-          const merged = mergeOddballGames(gamesGroup)
-          mergedGames.push(merged)
-        } else if (gamesGroup.length > 2) {
-          // More than 2 - try to figure out which are complete
-          // For now, merge all of them
+        // If we have 2+ Oddball games on same map, likely a restart - merge them
+        if (gamesGroup.length >= 2) {
           const merged = mergeOddballGames(gamesGroup)
           mergedGames.push(merged)
         } else {
           // Single game, keep as-is
+          mergedGames.push(gamesGroup[0])
+        }
+      } else if (variant.includes('king') || variant.includes('koth')) {
+        // For King of the Hill, same logic as Oddball - merge if 2+ games on same map
+        if (gamesGroup.length >= 2) {
+          const merged = mergeOddballGames(gamesGroup)
+          mergedGames.push(merged)
+        } else {
           mergedGames.push(gamesGroup[0])
         }
       } else {
@@ -444,16 +447,7 @@ function parseLeafCsv(csvText, gameId) {
     const winnerScore = parseInt(winningPlayers[0]?.TeamScore) || 0
     const loserScore = parseInt(losingPlayers[0]?.TeamScore) || 0
     
-    return {
-      matchId: gameId,
-      map,
-      variant: category,
-      duration: `${Math.floor(lengthSeconds / 60)}:${String(lengthSeconds % 60).padStart(2, '0')}`,
-      winnerScore,
-      loserScore,
-      winningGamertags: winningPlayers.map(p => p.Player),
-      losingGamertags: losingPlayers.map(p => p.Player),
-      players: [
+    const allPlayers = [
         ...winningPlayers.map(p => ({
           gamertag: p.Player,
           won: true,
@@ -477,9 +471,40 @@ function parseLeafCsv(csvText, gameId) {
           shotsLanded: parseInt(p.ShotsLanded) || 0,
         }))
       ]
+    
+    // Remove duplicate players (same stats = gamertag change)
+    const dedupedPlayers = deduplicatePlayers(allPlayers)
+    
+    return {
+      matchId: gameId,
+      map,
+      variant: category,
+      duration: `${Math.floor(lengthSeconds / 60)}:${String(lengthSeconds % 60).padStart(2, '0')}`,
+      winnerScore,
+      loserScore,
+      winningGamertags: winningPlayers.map(p => p.Player),
+      losingGamertags: losingPlayers.map(p => p.Player),
+      players: dedupedPlayers
     }
   } catch (e) {
     console.error('CSV parse error:', e)
     return null
   }
+}
+
+// Remove duplicate players with identical stats (handles gamertag changes)
+function deduplicatePlayers(players) {
+  const seen = new Map()
+  
+  players.forEach(player => {
+    // Create a unique key from stats
+    const statsKey = `${player.kills}-${player.deaths}-${player.assists}-${player.damage}-${player.damageTaken}`
+    
+    if (!seen.has(statsKey)) {
+      seen.set(statsKey, player)
+    }
+    // If duplicate stats, keep the first one (ignore the duplicate gamertag)
+  })
+  
+  return Array.from(seen.values())
 }
