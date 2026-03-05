@@ -60,12 +60,21 @@ export default function Home() {
   }
 
   const getDivisionStandings = (divisionId) => {
-    return standings
-      .filter(s => s.division === divisionId)
-      .sort((a, b) => {
-        if (b.wins !== a.wins) return b.wins - a.wins
-        return b.map_diff - a.map_diff
-      })
+    const divStandings = standings.filter(s => s.division === divisionId)
+    const divTeams = teams.filter(t => t.division === divisionId)
+    // Merge in teams that have no standings entry (no matches yet)
+    const standingsIds = new Set(divStandings.map(s => s.id))
+    const merged = [
+      ...divStandings,
+      ...divTeams.filter(t => !standingsIds.has(t.id)).map(t => ({
+        id: t.id, name: t.name, division: t.division, players: t.players,
+        wins: 0, losses: 0, maps_won: 0, maps_lost: 0, map_diff: 0,
+      })),
+    ]
+    return merged.sort((a, b) => {
+      if (b.wins !== a.wins) return b.wins - a.wins
+      return b.map_diff - a.map_diff
+    })
   }
 
   const getDivisionMatches = (divisionId) => {
@@ -2131,6 +2140,7 @@ function FixturesView({ selectedDivision, setSelectedDivision, teams, getTeamNam
         .from('fixtures')
         .select('*')
         .eq('division', selectedDivision)
+        .eq('season', season)
         .order('week')
         .order('created_at'),
       supabase
