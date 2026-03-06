@@ -40,7 +40,7 @@ export default function Home() {
     setLoading(true)
     
     const [teamsRes, standingsRes, matchesRes, submissionsRes] = await Promise.all([
-      supabase.from('teams').select('*').order('division').order('name'),
+      supabase.from('teams').select('*').eq('season', selectedSeason).order('division').order('name'),
       supabase.from('standings').select('*').eq('season', selectedSeason),
       supabase.from('matches').select('*').eq('season', selectedSeason).order('created_at', { ascending: false }),
       supabase.from('match_submissions').select('*').eq('status', 'pending').order('created_at', { ascending: false }),
@@ -255,7 +255,7 @@ export default function Home() {
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6 text-center text-sm">
               <div>
                 <div className="text-gray-400 mb-1">Join the Community</div>
-                <a href="https://discord.gg/hdc" target="_blank" rel="noopener noreferrer" className="text-cyan-400 hover:text-cyan-300">
+                <a href="https://discord.gg/UJRCRR63" target="_blank" rel="noopener noreferrer" className="text-cyan-400 hover:text-cyan-300">
                   Discord Server
                 </a>
               </div>
@@ -329,7 +329,7 @@ function GetInvolvedView() {
             Join our Discord server to register for the next season. All skill levels welcome across four divisions.
           </p>
           <a 
-            href="https://discord.gg/hdc" 
+            href="https://discord.gg/UJRCRR63" 
             target="_blank" 
             rel="noopener noreferrer"
             className="inline-flex items-center gap-2 bg-[#5865F2] hover:bg-[#4752C4] text-white px-5 py-2.5 rounded-lg font-semibold transition-colors"
