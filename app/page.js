@@ -1,6 +1,7 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, Suspense } from 'react'
+import { useSearchParams, useRouter } from 'next/navigation'
 import { supabase } from '../lib/supabase'
 
 const CURRENT_SEASON = 2
@@ -20,8 +21,19 @@ const divisionInfo = {
 }
 
 export default function Home() {
-  const [view, setView] = useState('standings')
-  const [selectedDivision, setSelectedDivision] = useState(1)
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-gray-900 flex items-center justify-center"><div className="text-cyan-400 text-xl">Loading...</div></div>}>
+      <HomeContent />
+    </Suspense>
+  )
+}
+
+function HomeContent() {
+  const searchParams = useSearchParams()
+  const router = useRouter()
+
+  const [view, setView] = useState(searchParams.get('view') || 'standings')
+  const [selectedDivision, setSelectedDivision] = useState(Number(searchParams.get('division')) || 1)
   const [teams, setTeams] = useState([])
   const [standings, setStandings] = useState([])
   const [matches, setMatches] = useState([])
@@ -29,7 +41,19 @@ export default function Home() {
   const [loading, setLoading] = useState(true)
   const [isAdmin, setIsAdmin] = useState(false)
   const [selectedTeam, setSelectedTeam] = useState(null)
-  const [selectedSeason, setSelectedSeason] = useState(CURRENT_SEASON)
+  const [selectedSeason, setSelectedSeason] = useState(Number(searchParams.get('season')) || CURRENT_SEASON)
+  const [initialTeamId] = useState(searchParams.get('team'))
+
+  // Sync state to URL
+  useEffect(() => {
+    const params = new URLSearchParams()
+    if (view !== 'standings') params.set('view', view)
+    if (selectedDivision !== 1) params.set('division', selectedDivision)
+    if (selectedSeason !== CURRENT_SEASON) params.set('season', selectedSeason)
+    if (selectedTeam) params.set('team', selectedTeam.id)
+    const qs = params.toString()
+    router.replace(qs ? `/?${qs}` : '/', { scroll: false })
+  }, [view, selectedDivision, selectedSeason, selectedTeam])
 
   // Fetch data on mount and when season changes
   useEffect(() => {
@@ -38,7 +62,7 @@ export default function Home() {
 
   const fetchData = async () => {
     setLoading(true)
-    
+
     const [teamsRes, standingsRes, matchesRes, submissionsRes] = await Promise.all([
       supabase.from('teams').select('*').eq('season', selectedSeason).order('division').order('name'),
       supabase.from('standings').select('*').eq('season', selectedSeason),
@@ -46,11 +70,18 @@ export default function Home() {
       supabase.from('match_submissions').select('*').eq('status', 'pending').order('created_at', { ascending: false }),
     ])
 
-    if (teamsRes.data) setTeams(teamsRes.data)
+    if (teamsRes.data) {
+      setTeams(teamsRes.data)
+      // Restore selected team from URL on initial load
+      if (initialTeamId && !selectedTeam) {
+        const team = teamsRes.data.find(t => t.id === initialTeamId)
+        if (team) setSelectedTeam(team)
+      }
+    }
     if (standingsRes.data) setStandings(standingsRes.data)
     if (matchesRes.data) setMatches(matchesRes.data)
     if (submissionsRes.data) setPendingSubmissions(submissionsRes.data)
-    
+
     setLoading(false)
   }
 
