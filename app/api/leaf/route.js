@@ -104,9 +104,9 @@ export async function POST(request) {
       }
     })
     
-    // Count series wins
-    const team0Wins = gamesWithTeams.filter(g => g.teamAWon).length
-    const team1Wins = gamesWithTeams.filter(g => !g.teamAWon).length
+    // Count series wins (exclude tied games)
+    const team0Wins = gamesWithTeams.filter(g => g.teamAWon && !g.isTie).length
+    const team1Wins = gamesWithTeams.filter(g => !g.teamAWon && !g.isTie).length
     
     return NextResponse.json({
       scrimId,
@@ -322,7 +322,11 @@ function mergeGameStats(games) {
 function mergeOddballGames(games) {
   // Merge multiple Oddball game fragments into one
   // Need to track scores by team across fragments
-  const base = { ...games[0] }
+  // Don't shallow copy players - we'll build them fresh
+  const base = { 
+    ...games[0],
+    players: [] // Clear players, we'll rebuild
+  }
   
   // Combine match IDs
   base.matchId = games.map(g => g.matchId).join('_merged_')
@@ -386,18 +390,27 @@ function mergeOddballGames(games) {
   })
   
   // Determine winner - whoever has more points
-  const teamAWon = teamAPoints >= teamBPoints
+  // If tied, mark as a draw (no winner)
+  const isTie = teamAPoints === teamBPoints
+  const teamAWon = teamAPoints > teamBPoints
   
-  if (teamAWon) {
+  if (isTie) {
+    // Tied game - use higher score as winner but mark specially
     base.winnerScore = teamAPoints
     base.loserScore = teamBPoints
-    base.winningGamertags = games[0].winningGamertags
-    base.losingGamertags = games[0].losingGamertags
+    base.winningGamertags = [] // Empty = no winner (tie)
+    base.losingGamertags = []
+    base.isTie = true
+  } else if (teamAWon) {
+    base.winnerScore = teamAPoints
+    base.loserScore = teamBPoints
+    base.winningGamertags = gameWithWinners.winningGamertags || []
+    base.losingGamertags = gameWithWinners.losingGamertags || []
   } else {
     base.winnerScore = teamBPoints
     base.loserScore = teamAPoints
-    base.winningGamertags = games[0].losingGamertags
-    base.losingGamertags = games[0].winningGamertags
+    base.winningGamertags = gameWithWinners.losingGamertags || []
+    base.losingGamertags = gameWithWinners.winningGamertags || []
   }
   
   // Set won status for players
@@ -508,17 +521,27 @@ function parseLeafCsv(csvText, gameId) {
 }
 
 // Remove duplicate players with identical stats (handles gamertag changes)
+// Only dedupes within the same game, not across merged games
 function deduplicatePlayers(players) {
   const seen = new Map()
   
   players.forEach(player => {
-    // Create a unique key from stats
+    // Create a unique key from stats AND gamertag to prevent over-deduping
+    // Only dedupe if BOTH gamertag is different AND stats are identical (gamertag change)
     const statsKey = `${player.kills}-${player.deaths}-${player.assists}-${player.damage}-${player.damageTaken}`
     
-    if (!seen.has(statsKey)) {
-      seen.set(statsKey, player)
+    // Check if we've seen these exact stats before
+    if (seen.has(statsKey)) {
+      // Only skip if gamertags are different (indicating same player, different name)
+      const existing = seen.get(statsKey)
+      if (existing.gamertag.toLowerCase() !== player.gamertag.toLowerCase()) {
+        // Same stats, different name = duplicate player (gamertag change), skip
+        return
+      }
     }
-    // If duplicate stats, keep the first one (ignore the duplicate gamertag)
+    
+    // Use gamertag as key to avoid removing legitimate players
+    seen.set(player.gamertag.toLowerCase(), player)
   })
   
   return Array.from(seen.values())
