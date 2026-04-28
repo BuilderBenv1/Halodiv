@@ -4,11 +4,12 @@ import { useState, useEffect, Suspense } from 'react'
 import { useSearchParams, useRouter } from 'next/navigation'
 import { supabase } from '../lib/supabase'
 
-const CURRENT_SEASON = 2
+const CURRENT_SEASON = 3
 
 const SEASON_CONFIG = {
-  1: { startDate: '2026-01-12T00:00:00Z', totalWeeks: 5, label: 'Season 1' },
-  2: { startDate: '2026-03-02T00:00:00Z', totalWeeks: 5, label: 'Season 2' },
+  1: { startDate: '2026-01-12T00:00:00Z', totalWeeks: 5, label: 'Season 1 (Archived)' },
+  2: { startDate: '2026-03-02T00:00:00Z', totalWeeks: 5, label: 'Season 2 (Archived)' },
+  3: { startDate: '2026-04-27T00:00:00Z', totalWeeks: 5, label: 'Season 3' },
 }
 
 const divisionInfo = {
@@ -2187,11 +2188,12 @@ function FixturesView({ selectedDivision, setSelectedDivision, teams, getTeamNam
   }
 
   const getFixtureResult = (fixture) => {
-    const match = matches.find(m => 
+    const match = matches.find(m =>
       ((m.team1_id === fixture.team1_id && m.team2_id === fixture.team2_id) ||
       (m.team1_id === fixture.team2_id && m.team2_id === fixture.team1_id)) &&
       m.week === fixture.week
     )
+    if (match && match.team1_maps === 0 && match.team2_maps === 0) return null
     return match
   }
 
