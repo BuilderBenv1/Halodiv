@@ -291,7 +291,11 @@ function mergeGameStats(games) {
   
   // For slayer, winner is whoever has more kills
   if (base.variant.toLowerCase().includes('slayer')) {
-    if (winningKills >= losingKills) {
+    if (winningKills === losingKills) {
+      base.winnerScore = winningKills
+      base.loserScore = losingKills
+      base.isTie = true
+    } else if (winningKills > losingKills) {
       base.winnerScore = winningKills
       base.loserScore = losingKills
     } else {
@@ -307,6 +311,9 @@ function mergeGameStats(games) {
   } else {
     base.winnerScore = teamAScore
     base.loserScore = teamBScore
+    if (teamAScore === teamBScore && (teamAScore > 0 || teamBScore > 0)) {
+      base.isTie = true
+    }
   }
   
   // Sum durations
@@ -512,7 +519,8 @@ function parseLeafCsv(csvText, gameId) {
       loserScore,
       winningGamertags: winningPlayers.map(p => p.Player),
       losingGamertags: losingPlayers.map(p => p.Player),
-      players: dedupedPlayers
+      players: dedupedPlayers,
+      isTie: winnerScore === loserScore && (winnerScore > 0 || loserScore > 0),
     }
   } catch (e) {
     console.error('CSV parse error:', e)

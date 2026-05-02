@@ -1913,7 +1913,9 @@ function LeafStatsUpload({ teams, onSuccess, showDivisionSelect = true, availabl
       console.log('Creating', preview.games.length, 'game records')
       for (let i = 0; i < preview.games.length; i++) {
         const game = preview.games[i]
-        const gameWinner = game.teamAWon ? preview.matchedTeam0 : preview.matchedTeam1
+        const gameWinner = game.isTie
+          ? null
+          : (game.teamAWon ? preview.matchedTeam0 : preview.matchedTeam1)
 
         const gameData = {
           match_id: match.id,
@@ -1922,9 +1924,10 @@ function LeafStatsUpload({ teams, onSuccess, showDivisionSelect = true, availabl
           map: game.map,
           team1_score: isTeam0First ? game.team0Score : game.team1Score,
           team2_score: isTeam0First ? game.team1Score : game.team0Score,
-          winner_team_id: gameWinner.id,
+          winner_team_id: gameWinner ? gameWinner.id : null,
           duration: game.duration,
           halo_game_id: game.matchId,
+          is_tie: !!game.isTie,
           season,
         }
         console.log(`Game ${i + 1}:`, gameData)

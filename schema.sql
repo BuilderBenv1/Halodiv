@@ -37,7 +37,11 @@ CREATE TABLE matches (
   season          INTEGER DEFAULT 3,
   admin_approved  BOOLEAN DEFAULT FALSE,
   confirmed_at    TIMESTAMPTZ DEFAULT NOW(),
-  created_at      TIMESTAMPTZ DEFAULT NOW()
+  created_at      TIMESTAMPTZ DEFAULT NOW(),
+  -- valid_bo5 used to require team1_maps=3 OR team2_maps=3, but a Bo5
+  -- with a tied game (e.g. 2-2-1) leaves no team at 3. The constraint
+  -- now only bounds the total. Tied games don't increment either side.
+  CONSTRAINT valid_bo5 CHECK (team1_maps + team2_maps <= 5)
 );
 
 CREATE TABLE match_submissions (
@@ -76,7 +80,9 @@ CREATE TABLE games (
   map             TEXT,
   team1_score     INTEGER,
   team2_score     INTEGER,
+  -- winner_team_id is NULL when is_tie = true.
   winner_team_id  UUID REFERENCES teams(id),
+  is_tie          BOOLEAN NOT NULL DEFAULT false,
   duration        TEXT,
   halo_game_id    TEXT,
   season          INTEGER DEFAULT 3,
