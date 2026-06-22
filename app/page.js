@@ -4,12 +4,13 @@ import { useState, useEffect, Suspense } from 'react'
 import { useSearchParams, useRouter } from 'next/navigation'
 import { supabase } from '../lib/supabase'
 
-const CURRENT_SEASON = 3
+const CURRENT_SEASON = 4
 
 const SEASON_CONFIG = {
   1: { startDate: '2026-01-12T00:00:00Z', totalWeeks: 5, label: 'Season 1 (Archived)' },
   2: { startDate: '2026-03-02T00:00:00Z', totalWeeks: 5, label: 'Season 2 (Archived)' },
-  3: { startDate: '2026-04-27T00:00:00Z', totalWeeks: 5, label: 'Season 3' },
+  3: { startDate: '2026-04-27T00:00:00Z', totalWeeks: 5, label: 'Season 3 (Archived)' },
+  4: { startDate: '2026-06-22T00:00:00Z', totalWeeks: 5, label: 'Season 4' },
 }
 
 const divisionInfo = {
