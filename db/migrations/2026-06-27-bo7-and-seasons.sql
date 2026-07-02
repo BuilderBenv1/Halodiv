@@ -14,6 +14,12 @@ ALTER TABLE match_submissions DROP CONSTRAINT IF EXISTS match_submissions_team2_
 ALTER TABLE match_submissions ADD CONSTRAINT match_submissions_team1_maps_check CHECK (team1_maps >= 0);
 ALTER TABLE match_submissions ADD CONSTRAINT match_submissions_team2_maps_check CHECK (team2_maps >= 0);
 
+-- 1b. Relax the total-maps sum cap: Bo5 (<=5) -> Bo7 (<=7). This named
+--     constraint exists in production but was not in schema.sql.
+ALTER TABLE matches DROP CONSTRAINT IF EXISTS valid_bo5;
+ALTER TABLE matches DROP CONSTRAINT IF EXISTS valid_bo7;
+ALTER TABLE matches ADD CONSTRAINT valid_bo7 CHECK ((team1_maps + team2_maps) <= 7);
+
 -- 2. Allow up to 7 games per series ------------------------------------------
 ALTER TABLE games DROP CONSTRAINT IF EXISTS games_game_number_check;
 ALTER TABLE games ADD CONSTRAINT games_game_number_check CHECK (game_number >= 1);
