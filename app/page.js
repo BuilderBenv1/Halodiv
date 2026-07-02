@@ -52,8 +52,8 @@ function HomeContent() {
     fetchData()
   }, [selectedSeason])
 
-  const fetchData = async () => {
-    setLoading(true)
+  const fetchData = async ({ spinner = true } = {}) => {
+    if (spinner) setLoading(true)
 
     const [teamsRes, standingsRes, matchesRes, submissionsRes, seasonsRes] = await Promise.all([
       supabase.from('teams').select('*').eq('season', selectedSeason).order('division').order('name'),
@@ -76,8 +76,13 @@ function HomeContent() {
     if (submissionsRes.data) setPendingSubmissions(submissionsRes.data)
     if (seasonsRes.data && seasonsRes.data.length) setSeasons(seasonsRes.data)
 
-    setLoading(false)
+    if (spinner) setLoading(false)
   }
+
+  // Refresh data without the full-page spinner, so a component that triggered
+  // the refresh (e.g. a stats upload) stays mounted and can show its own
+  // success message instead of being unmounted by the loading screen.
+  const refreshData = () => fetchData({ spinner: false })
 
   const getTeamName = (teamId) => {
     const team = teams.find(t => t.id === teamId)
@@ -218,7 +223,7 @@ function HomeContent() {
         {view === 'submit' && (
           <SubmitResultForm
             teams={teams}
-            onSubmitSuccess={fetchData}
+            onSubmitSuccess={refreshData}
             season={selectedSeason}
             seasons={seasons}
           />
@@ -254,7 +259,7 @@ function HomeContent() {
             pendingSubmissions={pendingSubmissions}
             teams={teams}
             getTeamName={getTeamName}
-            onDataChange={fetchData}
+            onDataChange={refreshData}
             season={selectedSeason}
             seasons={seasons}
           />
