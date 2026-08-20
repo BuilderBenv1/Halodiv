@@ -63,11 +63,14 @@ export async function POST(request) {
     // Merge split games (same map + variant where kills don't add up correctly)
     const mergedGames = mergeSplitGames(allGames)
     
-    // Filter out void games (0-0 or very short games)
+    // Filter out void games (0-0, very short games, or orphan crashed games)
     const validGames = mergedGames.filter(g => {
       const totalKills = g.players.reduce((sum, p) => sum + p.kills, 0)
-      // Keep game if it has kills OR has a non-zero score
-      return totalKills > 0 || g.winnerScore > 0 || g.loserScore > 0
+      const hasActivity = totalKills > 0 || g.winnerScore > 0 || g.loserScore > 0
+      // A game where nobody has a Win outcome (everyone Left/DNF) is a crashed
+      // game that was never continued - it decided nothing, drop it
+      const hasResult = g.winningGamertags && g.winningGamertags.length > 0
+      return hasActivity && hasResult
     })
     
     if (validGames.length === 0) {
@@ -291,11 +294,7 @@ function mergeGameStats(games) {
   
   // For slayer, winner is whoever has more kills
   if (base.variant.toLowerCase().includes('slayer')) {
-    if (winningKills === losingKills) {
-      base.winnerScore = winningKills
-      base.loserScore = losingKills
-      base.isTie = true
-    } else if (winningKills > losingKills) {
+    if (winningKills >= losingKills) {
       base.winnerScore = winningKills
       base.loserScore = losingKills
     } else {
@@ -311,9 +310,6 @@ function mergeGameStats(games) {
   } else {
     base.winnerScore = teamAScore
     base.loserScore = teamBScore
-    if (teamAScore === teamBScore && (teamAScore > 0 || teamBScore > 0)) {
-      base.isTie = true
-    }
   }
   
   // Sum durations
@@ -327,56 +323,83 @@ function mergeGameStats(games) {
 }
 
 function mergeOddballGames(games) {
-  // Merge multiple Oddball game fragments into one
-  // Need to track scores by team across fragments
-  // Don't shallow copy players - we'll build them fresh
+  // Merge Oddball/KotH restart fragments into one game.
+  //
+  // KEY RULE: In round-based modes, the winner CANNOT be determined by points.
+  // A team can have MORE cumulative ball time / hill time and still LOSE on rounds.
+  // The only reliable truth is the Outcome field of the last COMPLETED fragment:
+  // the continuation game is played until the true match winner is decided, and
+  // the API records that team as Win.
+  //
+  // Crashed fragments have all players Outcome=Left (no winners) OR record the
+  // team that was ahead at crash time - either way the LAST completed fragment
+  // reflects the final result.
+  
+  // Sort fragments chronologically (Leaf page order is not reliable)
+  const sorted = [...games].sort((a, b) => new Date(a.date || 0) - new Date(b.date || 0))
+  
+  // The deciding fragment: the LAST one with actual Win/Loss outcomes
+  const decidingGame = [...sorted].reverse().find(g => 
+    g.winningGamertags && g.winningGamertags.length > 0
+  )
+  
+  // If no fragment has winners (all crashed, never continued), return last as-is
+  // - it will be dropped by the validGames filter
+  if (!decidingGame) {
+    return sorted[sorted.length - 1]
+  }
+  
   const base = { 
-    ...games[0],
+    ...decidingGame,
     players: [] // Clear players, we'll rebuild
   }
   
-  // Combine match IDs
-  base.matchId = games.map(g => g.matchId).join('_merged_')
+  // Combine match IDs (chronological order)
+  base.matchId = sorted.map(g => g.matchId).join('_merged_')
   
-  // Find the first game with actual winners to define Team A
-  const gameWithWinners = games.find(g => g.winningGamertags && g.winningGamertags.length > 0) || games[0]
-  const teamAGamertags = (gameWithWinners.winningGamertags || []).map(g => g.toLowerCase())
+  // Winner = deciding game's winner. Full stop. No point comparison.
+  base.winningGamertags = decidingGame.winningGamertags
+  base.losingGamertags = decidingGame.losingGamertags
+  base.isTie = false
   
-  // If we still have no team A gamertags, use players from first game's players list
-  if (teamAGamertags.length === 0 && games[0].players && games[0].players.length > 0) {
-    // Take first 4 players as Team A
-    const halfPlayers = Math.ceil(games[0].players.length / 2)
-    games[0].players.slice(0, halfPlayers).forEach(p => teamAGamertags.push(p.gamertag.toLowerCase()))
-  }
+  const teamARoster = decidingGame.winningGamertags.map(g => g.toLowerCase())
+  const teamBRoster = decidingGame.losingGamertags.map(g => g.toLowerCase())
   
+  // Sum each team's points across fragments using per-player teamScore
+  // (a crashed fragment has two team scores among the Left players - attribute
+  // them correctly via roster membership)
   let teamAPoints = 0
   let teamBPoints = 0
-  
-  games.forEach(g => {
-    // Check if the winners of this fragment are Team A
-    const fragmentWinnersAreTeamA = g.winningGamertags.some(gt => 
-      teamAGamertags.includes(gt.toLowerCase())
-    )
-    
-    if (fragmentWinnersAreTeamA) {
-      teamAPoints += g.winnerScore
-      teamBPoints += g.loserScore
-    } else {
-      teamAPoints += g.loserScore
-      teamBPoints += g.winnerScore
-    }
+  sorted.forEach(g => {
+    const aPlayer = g.players.find(p => teamARoster.includes(p.gamertag.toLowerCase()))
+    const bPlayer = g.players.find(p => teamBRoster.includes(p.gamertag.toLowerCase()))
+    if (aPlayer && aPlayer.teamScore) teamAPoints += aPlayer.teamScore
+    if (bPlayer && bPlayer.teamScore) teamBPoints += bPlayer.teamScore
   })
   
-  // Build merged player stats
+  // Fallback if teamScore wasn't available: use game-level scores
+  if (teamAPoints === 0 && teamBPoints === 0) {
+    sorted.forEach(g => {
+      teamAPoints += g.winnerScore
+      teamBPoints += g.loserScore
+    })
+  }
+  
+  // Winner's points may be LOWER than loser's - that's authentic Oddball
+  base.winnerScore = teamAPoints
+  base.loserScore = teamBPoints
+  
+  // Build merged player stats across ALL fragments (including crashed ones -
+  // those kills/deaths happened and count)
   const playerStatsMap = {}
   
-  games.forEach(game => {
+  sorted.forEach(game => {
     game.players.forEach(player => {
       const key = player.gamertag.toLowerCase()
       if (!playerStatsMap[key]) {
         playerStatsMap[key] = {
           gamertag: player.gamertag,
-          won: false, // Will set after determining winner
+          won: false,
           kills: 0,
           deaths: 0,
           assists: 0,
@@ -396,40 +419,15 @@ function mergeOddballGames(games) {
     })
   })
   
-  // Determine winner - whoever has more points
-  // If tied, mark as a draw (no winner)
-  const isTie = teamAPoints === teamBPoints
-  const teamAWon = teamAPoints > teamBPoints
-  
-  if (isTie) {
-    // Tied game - use higher score as winner but mark specially
-    base.winnerScore = teamAPoints
-    base.loserScore = teamBPoints
-    base.winningGamertags = [] // Empty = no winner (tie)
-    base.losingGamertags = []
-    base.isTie = true
-  } else if (teamAWon) {
-    base.winnerScore = teamAPoints
-    base.loserScore = teamBPoints
-    base.winningGamertags = gameWithWinners.winningGamertags || []
-    base.losingGamertags = gameWithWinners.losingGamertags || []
-  } else {
-    base.winnerScore = teamBPoints
-    base.loserScore = teamAPoints
-    base.winningGamertags = gameWithWinners.losingGamertags || []
-    base.losingGamertags = gameWithWinners.winningGamertags || []
-  }
-  
-  // Set won status for players
-  const winnerGTs = base.winningGamertags.map(g => g.toLowerCase())
+  // Set won status from the deciding game's winners
   Object.values(playerStatsMap).forEach(p => {
-    p.won = winnerGTs.includes(p.gamertag.toLowerCase())
+    p.won = teamARoster.includes(p.gamertag.toLowerCase())
   })
   
   base.players = Object.values(playerStatsMap)
   
   // Sum durations
-  const totalSeconds = games.reduce((sum, g) => {
+  const totalSeconds = sorted.reduce((sum, g) => {
     const parts = g.duration.split(':')
     return sum + (parseInt(parts[0]) * 60) + parseInt(parts[1])
   }, 0)
@@ -476,8 +474,11 @@ function parseLeafCsv(csvText, gameId) {
     const category = firstRow.Category || 'Unknown'
     const lengthSeconds = parseInt(firstRow.LengthSeconds) || 0
     
-    const winningPlayers = rows.filter(r => r.Outcome === 'Win')
-    const losingPlayers = rows.filter(r => r.Outcome === 'Loss')
+    const winningPlayers = rows.filter(r => r.Outcome?.trim() === 'Win')
+    const losingPlayers = rows.filter(r => {
+      const outcome = r.Outcome?.trim()
+      return outcome === 'Loss' || outcome === 'Left' || outcome === 'DNF'
+    })
     
     const winnerScore = parseInt(winningPlayers[0]?.TeamScore) || 0
     const loserScore = parseInt(losingPlayers[0]?.TeamScore) || 0
@@ -493,6 +494,7 @@ function parseLeafCsv(csvText, gameId) {
           damageTaken: parseInt(p.DamageTaken) || 0,
           shotsFired: parseInt(p.ShotsFired) || 0,
           shotsLanded: parseInt(p.ShotsLanded) || 0,
+          teamScore: parseInt(p.TeamScore) || 0,
         })),
         ...losingPlayers.map(p => ({
           gamertag: p.Player,
@@ -504,6 +506,7 @@ function parseLeafCsv(csvText, gameId) {
           damageTaken: parseInt(p.DamageTaken) || 0,
           shotsFired: parseInt(p.ShotsFired) || 0,
           shotsLanded: parseInt(p.ShotsLanded) || 0,
+          teamScore: parseInt(p.TeamScore) || 0,
         }))
       ]
     
@@ -514,13 +517,13 @@ function parseLeafCsv(csvText, gameId) {
       matchId: gameId,
       map,
       variant: category,
+      date: firstRow.Date || null,
       duration: `${Math.floor(lengthSeconds / 60)}:${String(lengthSeconds % 60).padStart(2, '0')}`,
       winnerScore,
       loserScore,
       winningGamertags: winningPlayers.map(p => p.Player),
       losingGamertags: losingPlayers.map(p => p.Player),
-      players: dedupedPlayers,
-      isTie: winnerScore === loserScore && (winnerScore > 0 || loserScore > 0),
+      players: dedupedPlayers
     }
   } catch (e) {
     console.error('CSV parse error:', e)
