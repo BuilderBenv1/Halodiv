@@ -4,15 +4,15 @@ import { useState, useEffect } from 'react'
 import { supabase } from '../../../lib/supabase'
 import { divisionInfo, getTotalWeeks } from '../../../lib/constants'
 
-const DIVISIONS = Object.keys(divisionInfo).map(Number)
-
 export default function FixtureManager({ teams, season, seasons, getTeamName, onDataChange }) {
   const totalWeeks = getTotalWeeks(seasons, season)
   const weeks = Array.from({ length: totalWeeks }, (_, i) => i + 1)
+  // Divisions exist wherever this season has teams — no fixed cap.
+  const divisions = [...new Set(teams.map(t => t.division))].sort((a, b) => a - b)
 
   const [fixtures, setFixtures] = useState([])
   const [loading, setLoading] = useState(true)
-  const [form, setForm] = useState({ division: DIVISIONS[0], week: 1, team1_id: '', team2_id: '', scheduled_date: '' })
+  const [form, setForm] = useState({ division: 1, week: 1, team1_id: '', team2_id: '', scheduled_date: '' })
   const [editingId, setEditingId] = useState(null)
   const [edit, setEdit] = useState({ week: 1, scheduled_date: '', status: 'scheduled' })
   const [error, setError] = useState(null)
@@ -130,7 +130,7 @@ export default function FixtureManager({ teams, season, seasons, getTeamName, on
 
         <div className="border-t border-white/10 pt-4 grid grid-cols-1 md:grid-cols-5 gap-2 items-center">
           <select value={form.division} onChange={e => setForm({ ...form, division: Number(e.target.value), team1_id: '', team2_id: '' })} className="px-2 py-2 bg-[#1a1a2e] border border-white/10 rounded text-sm">
-            {DIVISIONS.map(d => <option key={d} value={d}>{divisionInfo[d]?.name || `Division ${d}`}</option>)}
+            {divisions.map(d => <option key={d} value={d}>{divisionInfo[d]?.name || `Division ${d}`}</option>)}
           </select>
           <select value={form.week} onChange={e => setForm({ ...form, week: Number(e.target.value) })} className="px-2 py-2 bg-[#1a1a2e] border border-white/10 rounded text-sm">
             {weeks.map(w => <option key={w} value={w}>Week {w}</option>)}

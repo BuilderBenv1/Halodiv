@@ -3,11 +3,12 @@
 import { useState, useEffect, Suspense } from 'react'
 import { useSearchParams, useRouter } from 'next/navigation'
 import { supabase } from '../lib/supabase'
-import { divisionInfo, SEASON_CONFIG, getTotalWeeks, getSeasonLabel } from '../lib/constants'
+import { divisionInfo, SEASON_CONFIG, getTotalWeeks, getSeasonLabel, resolveCurrentSeason } from '../lib/constants'
 import SeasonManager from './components/admin/SeasonManager'
 import TeamManager from './components/admin/TeamManager'
 import PlayerManager from './components/admin/PlayerManager'
 import FixtureManager from './components/admin/FixtureManager'
+import SignupManager from './components/admin/SignupManager'
 
 const CURRENT_SEASON = 4
 
@@ -34,18 +35,30 @@ function HomeContent() {
   const [selectedTeam, setSelectedTeam] = useState(null)
   const [selectedSeason, setSelectedSeason] = useState(Number(searchParams.get('season')) || CURRENT_SEASON)
   const [initialTeamId] = useState(searchParams.get('team'))
+  const [initialSeasonParam] = useState(searchParams.get('season'))
   const [seasons, setSeasons] = useState([])
+  const [seasonSynced, setSeasonSynced] = useState(false)
+
+  // Follow the admin-set current season once the DB list loads, unless the
+  // URL pinned a specific season. CURRENT_SEASON is only the pre-load default.
+  useEffect(() => {
+    if (seasonSynced || initialSeasonParam || seasons.length === 0) return
+    setSeasonSynced(true)
+    const current = resolveCurrentSeason(seasons)
+    if (current && current !== selectedSeason) setSelectedSeason(current)
+  }, [seasons])
 
   // Sync state to URL
   useEffect(() => {
     const params = new URLSearchParams()
+    const defaultSeason = resolveCurrentSeason(seasons) ?? CURRENT_SEASON
     if (view !== 'standings') params.set('view', view)
     if (selectedDivision !== 1) params.set('division', selectedDivision)
-    if (selectedSeason !== CURRENT_SEASON) params.set('season', selectedSeason)
+    if (selectedSeason !== defaultSeason) params.set('season', selectedSeason)
     if (selectedTeam) params.set('team', selectedTeam.id)
     const qs = params.toString()
     router.replace(qs ? `/?${qs}` : '/', { scroll: false })
-  }, [view, selectedDivision, selectedSeason, selectedTeam])
+  }, [view, selectedDivision, selectedSeason, selectedTeam, seasons])
 
   // Fetch data on mount and when season changes
   useEffect(() => {
@@ -145,6 +158,17 @@ function HomeContent() {
               </h1>
               <p className="text-cyan-500/60 text-sm tracking-widest uppercase">{seasonLabel} • {seasonWeeks} Week Cycle</p>
             </div>
+            <a
+              href="https://www.twitch.tv/halodivchampionship"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center gap-2 px-3 py-1.5 bg-[#9146FF]/20 border border-[#9146FF]/40 rounded-lg text-sm font-semibold text-[#bf94ff] hover:bg-[#9146FF]/30 transition-colors"
+            >
+              <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
+                <path d="M11.571 4.714h1.715v5.143H11.57zm4.715 0H18v5.143h-1.714zM6 0L1.714 4.286v15.428h5.143V24l4.286-4.286h3.428L22.286 12V0zm14.571 11.143l-3.428 3.428h-3.429l-3 3v-3H6.857V1.714h13.714Z" />
+              </svg>
+              <span className="hidden sm:inline">Twitch</span>
+            </a>
             <select
               value={selectedSeason}
               onChange={(e) => setSelectedSeason(Number(e.target.value))}
@@ -245,11 +269,12 @@ function HomeContent() {
             selectedDivision={selectedDivision}
             setSelectedDivision={setSelectedDivision}
             season={selectedSeason}
+            divisions={divisions}
           />
         )}
 
         {view === 'getinvolved' && (
-          <GetInvolvedView />
+          <GetInvolvedView currentSeason={seasons.find(s => s.is_current)?.season ?? CURRENT_SEASON} />
         )}
 
         {view === 'admin' && (
@@ -278,11 +303,11 @@ function HomeContent() {
             <a href="https://xcloudbot.co.uk" target="_blank" rel="noopener noreferrer" className="text-gray-400 hover:text-white transition-colors font-semibold">
               xCloudBot.co.uk
             </a>
-            <a href="https://www.player1protocol.io/" target="_blank" rel="noopener noreferrer" className="text-gray-400 hover:text-white transition-colors font-semibold">
-              Player1Protocol.io
+            <a href="https://www.automation-agency.co.uk/" target="_blank" rel="noopener noreferrer" className="text-gray-400 hover:text-white transition-colors font-semibold">
+              Automation-Agency.co.uk
             </a>
-            <a href="https://agentproof.sh/" target="_blank" rel="noopener noreferrer" className="text-gray-400 hover:text-white transition-colors font-semibold">
-              AgentProof.sh
+            <a href="https://www.ai-guys.co.uk/" target="_blank" rel="noopener noreferrer" className="text-gray-400 hover:text-white transition-colors font-semibold">
+              AI-Guys.co.uk
             </a>
           </div>
 
@@ -319,8 +344,127 @@ function HomeContent() {
   )
 }
 
+// Season signup form (solo / duo / trio / full team of 4)
+function SignupForm({ currentSeason }) {
+  const SIZE_OPTIONS = [
+    { size: 1, label: 'Solo' },
+    { size: 2, label: 'Duo' },
+    { size: 3, label: 'Trio' },
+    { size: 4, label: 'Full team' },
+  ]
+  const [size, setSize] = useState(1)
+  const [gamertags, setGamertags] = useState(['', '', '', ''])
+  const [teamName, setTeamName] = useState('')
+  const [error, setError] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [done, setDone] = useState(false)
+
+  const setTag = (i, value) => {
+    const next = [...gamertags]
+    next[i] = value
+    setGamertags(next)
+  }
+
+  const submit = async (e) => {
+    e.preventDefault()
+    setError(null)
+    const tags = gamertags.slice(0, size).map(t => t.trim())
+    if (tags.some(t => !t)) {
+      setError(size === 1 ? 'Please enter your gamertag' : `Please fill in all ${size} gamertags`)
+      return
+    }
+    setBusy(true)
+    const { error } = await supabase.from('signups').insert({
+      season: currentSeason || null,
+      group_size: size,
+      team_name: size === 4 && teamName.trim() ? teamName.trim() : null,
+      gamertags: tags,
+    })
+    setBusy(false)
+    if (error) { setError(error.message); return }
+    setDone(true)
+    setGamertags(['', '', '', ''])
+    setTeamName('')
+  }
+
+  if (done) {
+    return (
+      <div className="bg-gradient-to-b from-white/10 to-white/5 rounded-xl p-6 border border-green-500/30 text-center space-y-3">
+        <div className="text-3xl">✅</div>
+        <h2 className="text-2xl font-bold text-green-400">You&apos;re signed up!</h2>
+        <p className="text-gray-400">
+          The admins will sort teams before the season starts — keep an eye on the Discord server for announcements.
+        </p>
+        <button onClick={() => setDone(false)} className="px-5 py-2 bg-white/10 hover:bg-white/20 rounded-lg text-sm font-semibold transition-colors">
+          Submit another signup
+        </button>
+      </div>
+    )
+  }
+
+  return (
+    <div className="bg-gradient-to-b from-white/10 to-white/5 rounded-xl p-6 border border-cyan-500/30">
+      <h2 className="text-2xl font-bold mb-1">Sign Up to Play</h2>
+      <p className="text-gray-400 mb-6">
+        Enter as a solo, duo, or trio and we&apos;ll place you in a team — or bring a full team of 4.
+      </p>
+      <form onSubmit={submit} className="space-y-4">
+        {error && <div className="p-3 bg-red-500/20 text-red-400 rounded-lg text-sm">{error}</div>}
+
+        <div>
+          <label className="block text-sm font-semibold text-gray-400 mb-2">How many of you are signing up?</label>
+          <div className="grid grid-cols-4 gap-2">
+            {SIZE_OPTIONS.map(opt => (
+              <button
+                key={opt.size}
+                type="button"
+                onClick={() => setSize(opt.size)}
+                className={`py-2.5 rounded-lg text-sm font-semibold transition-all border
+                  ${size === opt.size
+                    ? 'bg-cyan-500/20 text-cyan-400 border-cyan-500/50'
+                    : 'bg-black/40 text-gray-500 border-white/10 hover:text-gray-300'}`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {size === 4 && (
+          <input
+            value={teamName}
+            onChange={e => setTeamName(e.target.value)}
+            className="w-full px-4 py-2.5 bg-[#1a1a2e] border border-white/10 rounded-lg focus:border-cyan-500/50 focus:outline-none"
+            placeholder="Team name (optional)"
+          />
+        )}
+
+        <div className="grid md:grid-cols-2 gap-3">
+          {Array.from({ length: size }, (_, i) => (
+            <input
+              key={i}
+              value={gamertags[i]}
+              onChange={e => setTag(i, e.target.value)}
+              className="w-full px-4 py-2.5 bg-[#1a1a2e] border border-white/10 rounded-lg focus:border-cyan-500/50 focus:outline-none"
+              placeholder={size === 1 ? 'Your gamertag' : `Gamertag ${i + 1}`}
+            />
+          ))}
+        </div>
+
+        <button
+          type="submit"
+          disabled={busy}
+          className="w-full py-3 bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-600 hover:to-blue-700 rounded-lg font-bold transition-all disabled:opacity-50"
+        >
+          {busy ? 'Signing up…' : 'Sign Up'}
+        </button>
+      </form>
+    </div>
+  )
+}
+
 // Get Involved View Component
-function GetInvolvedView() {
+function GetInvolvedView({ currentSeason }) {
   const [formData, setFormData] = useState({
     name: '',
     email: '',
@@ -355,6 +499,9 @@ function GetInvolvedView() {
           Join the Halo Divisional Championship community
         </p>
       </div>
+
+      {/* Season Signup */}
+      <SignupForm currentSeason={currentSeason} />
 
       {/* Options Grid */}
       <div className="grid md:grid-cols-2 gap-6">
@@ -1144,6 +1291,9 @@ function AdminPanel({ isAdmin, setIsAdmin, pendingSubmissions, teams, getTeamNam
       <PlayerManager teams={teams} onDataChange={onDataChange} />
 
       <FixtureManager teams={teams} season={season} seasons={seasons} getTeamName={getTeamName} onDataChange={onDataChange} />
+
+      {/* Season Signups */}
+      <SignupManager />
 
       {/* Confirmed Matches - Admin can delete */}
       <AdminMatchList teams={teams} getTeamName={getTeamName} onDataChange={onDataChange} season={season} />
@@ -2521,7 +2671,7 @@ function FixtureDetails({ matchId, teams, getTeamName }) {
 }
 
 // Leaderboards View Component
-function LeaderboardsView({ selectedDivision, setSelectedDivision, season }) {
+function LeaderboardsView({ selectedDivision, setSelectedDivision, season, divisions }) {
   const [leaderboard, setLeaderboard] = useState([])
   const [sortBy, setSortBy] = useState('overall_kd')
   const [loading, setLoading] = useState(true)
@@ -2557,7 +2707,7 @@ function LeaderboardsView({ selectedDivision, setSelectedDivision, season }) {
     <div className="space-y-8">
       {/* Division Tabs */}
       <div className="flex gap-2 flex-wrap">
-        {Object.keys(divisionInfo).map(Number).map(div => (
+        {divisions.map(div => (
           <button
             key={div}
             onClick={() => setSelectedDivision(div)}

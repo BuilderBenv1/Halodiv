@@ -4,19 +4,27 @@ import { useState } from 'react'
 import { supabase } from '../../../lib/supabase'
 import { divisionInfo } from '../../../lib/constants'
 
-const DIVISIONS = Object.keys(divisionInfo).map(Number)
 const rosterToText = (players) => (Array.isArray(players) ? players.join('\n') : '')
 const textToRoster = (text) => text.split(/[\n,]/).map(s => s.trim()).filter(Boolean)
+const divLabel = (d) => divisionInfo[d]?.name || `Division ${d}`
 
 export default function TeamManager({ teams, season, onDataChange }) {
-  const [filterDiv, setFilterDiv] = useState(DIVISIONS[0])
-  const [form, setForm] = useState({ name: '', division: DIVISIONS[0], roster: '' })
+  const [filterDiv, setFilterDiv] = useState(1)
+  const [form, setForm] = useState({ name: '', division: 1, roster: '' })
   const [editingId, setEditingId] = useState(null)
-  const [edit, setEdit] = useState({ name: '', division: DIVISIONS[0], roster: '' })
+  const [edit, setEdit] = useState({ name: '', division: 1, roster: '' })
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(false)
 
-  const shown = teams.filter(t => t.division === filterDiv)
+  // Divisions are whatever this season's teams use, plus one empty slot so a
+  // new division can be opened just by assigning a team to it. No fixed cap.
+  const existingDivisions = [...new Set(teams.map(t => t.division))].sort((a, b) => a - b)
+  const nextDivision = (existingDivisions.length ? Math.max(...existingDivisions) : 0) + 1
+  const filterOptions = existingDivisions.length ? existingDivisions : [1]
+  const assignOptions = [...existingDivisions, nextDivision]
+  const shownDiv = filterOptions.includes(filterDiv) ? filterDiv : filterOptions[0]
+
+  const shown = teams.filter(t => t.division === shownDiv)
 
   const create = async () => {
     setError(null)
@@ -68,8 +76,8 @@ export default function TeamManager({ teams, season, onDataChange }) {
           <h3 className="text-lg font-bold">Teams</h3>
           <p className="text-gray-500 text-sm">Create and edit teams for this season</p>
         </div>
-        <select value={filterDiv} onChange={e => setFilterDiv(Number(e.target.value))} className="px-3 py-2 bg-[#1a1a2e] border border-white/10 rounded-lg text-white text-sm">
-          {DIVISIONS.map(d => <option key={d} value={d}>{divisionInfo[d]?.name || `Division ${d}`}</option>)}
+        <select value={shownDiv} onChange={e => setFilterDiv(Number(e.target.value))} className="px-3 py-2 bg-[#1a1a2e] border border-white/10 rounded-lg text-white text-sm">
+          {filterOptions.map(d => <option key={d} value={d}>{divLabel(d)}</option>)}
         </select>
       </div>
       <div className="p-6 space-y-4">
@@ -84,7 +92,7 @@ export default function TeamManager({ teams, season, onDataChange }) {
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
                     <input value={edit.name} onChange={e => setEdit({ ...edit, name: e.target.value })} className="px-2 py-1 bg-[#1a1a2e] border border-white/10 rounded text-sm" placeholder="Team name" />
                     <select value={edit.division} onChange={e => setEdit({ ...edit, division: Number(e.target.value) })} className="px-2 py-1 bg-[#1a1a2e] border border-white/10 rounded text-sm">
-                      {DIVISIONS.map(d => <option key={d} value={d}>{divisionInfo[d]?.name || `Division ${d}`}</option>)}
+                      {assignOptions.map(d => <option key={d} value={d}>{d === nextDivision ? `${divLabel(d)} (new)` : divLabel(d)}</option>)}
                     </select>
                   </div>
                   <textarea value={edit.roster} onChange={e => setEdit({ ...edit, roster: e.target.value })} rows={4} className="w-full px-2 py-1 bg-[#1a1a2e] border border-white/10 rounded text-sm font-mono" placeholder="One gamertag per line" />
@@ -113,7 +121,7 @@ export default function TeamManager({ teams, season, onDataChange }) {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
             <input value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} className="px-2 py-2 bg-[#1a1a2e] border border-white/10 rounded text-sm" placeholder="New team name" />
             <select value={form.division} onChange={e => setForm({ ...form, division: Number(e.target.value) })} className="px-2 py-2 bg-[#1a1a2e] border border-white/10 rounded text-sm">
-              {DIVISIONS.map(d => <option key={d} value={d}>{divisionInfo[d]?.name || `Division ${d}`}</option>)}
+              {assignOptions.map(d => <option key={d} value={d}>{d === nextDivision ? `${divLabel(d)} (new)` : divLabel(d)}</option>)}
             </select>
           </div>
           <textarea value={form.roster} onChange={e => setForm({ ...form, roster: e.target.value })} rows={3} className="w-full px-2 py-2 bg-[#1a1a2e] border border-white/10 rounded text-sm font-mono" placeholder="Roster — one gamertag per line" />
