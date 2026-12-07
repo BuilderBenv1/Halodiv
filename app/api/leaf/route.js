@@ -67,9 +67,8 @@ export async function POST(request) {
     const validGames = mergedGames.filter(g => {
       const totalKills = g.players.reduce((sum, p) => sum + p.kills, 0)
       const hasActivity = totalKills > 0 || g.winnerScore > 0 || g.loserScore > 0
-      // A game where nobody has a Win outcome (everyone Left/DNF) is a crashed
-      // game that was never continued - it decided nothing, drop it
       const hasResult = g.winningGamertags && g.winningGamertags.length > 0
+      console.log('[leaf-filter]', g.map, g.variant, 'kills='+totalKills, 'winnerScore='+g.winnerScore, 'loserScore='+g.loserScore, 'winnerGTs='+JSON.stringify(g.winningGamertags?.slice(0,2)), 'hasActivity='+hasActivity, 'hasResult='+hasResult)
       return hasActivity && hasResult
     })
     
