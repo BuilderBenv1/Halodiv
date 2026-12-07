@@ -502,7 +502,7 @@ function parseLeafCsv(csvText, gameId) {
 
     const allPlayers = [
         ...winningPlayers.map(p => ({
-          gamertag: p.Player,
+          gamertag: p.GamerTag || p.Gamertag || p.Player || '',
           won: true,
           kills: parseInt(p.Kills) || 0,
           deaths: parseInt(p.Deaths) || 0,
@@ -514,7 +514,7 @@ function parseLeafCsv(csvText, gameId) {
           teamScore: parseInt(p.TeamScore) || 0,
         })),
         ...losingPlayers.map(p => ({
-          gamertag: p.Player,
+          gamertag: p.GamerTag || p.Gamertag || p.Player || '',
           won: false,
           kills: parseInt(p.Kills) || 0,
           deaths: parseInt(p.Deaths) || 0,
@@ -538,8 +538,8 @@ function parseLeafCsv(csvText, gameId) {
       duration: `${Math.floor(lengthSeconds / 60)}:${String(lengthSeconds % 60).padStart(2, '0')}`,
       winnerScore,
       loserScore,
-      winningGamertags: winningPlayers.map(p => p.Player),
-      losingGamertags: losingPlayers.map(p => p.Player),
+      winningGamertags: winningPlayers.map(p => p.GamerTag || p.Gamertag || p.Player || '').filter(Boolean),
+      losingGamertags: losingPlayers.map(p => p.GamerTag || p.Gamertag || p.Player || '').filter(Boolean),
       players: dedupedPlayers
     }
   } catch (e) {
@@ -562,13 +562,14 @@ function deduplicatePlayers(players) {
     if (seen.has(statsKey)) {
       // Only skip if gamertags are different (indicating same player, different name)
       const existing = seen.get(statsKey)
-      if (existing.gamertag.toLowerCase() !== player.gamertag.toLowerCase()) {
+      if ((existing.gamertag || '').toLowerCase() !== (player.gamertag || '').toLowerCase()) {
         // Same stats, different name = duplicate player (gamertag change), skip
         return
       }
     }
     
     // Use gamertag as key to avoid removing legitimate players
+    if (!player.gamertag) return
     seen.set(player.gamertag.toLowerCase(), player)
   })
   
