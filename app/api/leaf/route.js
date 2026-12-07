@@ -474,15 +474,32 @@ function parseLeafCsv(csvText, gameId) {
     const category = firstRow.Category || 'Unknown'
     const lengthSeconds = parseInt(firstRow.LengthSeconds) || 0
     
-    const winningPlayers = rows.filter(r => r.Outcome?.trim() === 'Win')
-    const losingPlayers = rows.filter(r => {
+    let winningPlayers = rows.filter(r => r.Outcome?.trim() === 'Win')
+    let losingPlayers = rows.filter(r => {
       const outcome = r.Outcome?.trim()
       return outcome === 'Loss' || outcome === 'Left' || outcome === 'DNF'
     })
-    
+
+    // Fallback: if no 'Win' outcomes found (e.g. everyone recorded as Left/DNF by Leaf),
+    // split players into two teams by TeamScore and infer winner from higher score.
+    if (winningPlayers.length === 0 && rows.length >= 2) {
+      const scores = [...new Set(rows.map(r => parseInt(r.TeamScore) || 0))]
+      if (scores.length >= 2) {
+        const highScore = Math.max(...scores)
+        const lowScore = Math.min(...scores)
+        winningPlayers = rows.filter(r => (parseInt(r.TeamScore) || 0) === highScore)
+        losingPlayers  = rows.filter(r => (parseInt(r.TeamScore) || 0) === lowScore)
+      } else {
+        // All same score or no scores — treat first half as team A, second as team B
+        const half = Math.floor(rows.length / 2)
+        winningPlayers = rows.slice(0, half)
+        losingPlayers  = rows.slice(half)
+      }
+    }
+
     const winnerScore = parseInt(winningPlayers[0]?.TeamScore) || 0
     const loserScore = parseInt(losingPlayers[0]?.TeamScore) || 0
-    
+
     const allPlayers = [
         ...winningPlayers.map(p => ({
           gamertag: p.Player,
@@ -509,10 +526,10 @@ function parseLeafCsv(csvText, gameId) {
           teamScore: parseInt(p.TeamScore) || 0,
         }))
       ]
-    
+
     // Remove duplicate players (same stats = gamertag change)
     const dedupedPlayers = deduplicatePlayers(allPlayers)
-    
+
     return {
       matchId: gameId,
       map,
