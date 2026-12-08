@@ -10,6 +10,7 @@ import TeamManager from '../admin/TeamManager'
 import PlayerManager from '../admin/PlayerManager'
 import FixtureManager from '../admin/FixtureManager'
 import SignupManager from '../admin/SignupManager'
+import ContentManager from '../admin/ContentManager'
 
 const CURRENT_SEASON = 6
 
@@ -400,10 +401,14 @@ function SubmitResultForm({ teams, onSubmitSuccess, season, seasons }) {
 // Admin Panel Component
 function AdminPanel({ isAdmin, setIsAdmin, pendingSubmissions, teams, getTeamName, onDataChange, season, seasons }) {
   const [adminKey, setAdminKey] = useState('')
+  const [loginError, setLoginError] = useState(null)
+  const [loginBusy, setLoginBusy] = useState(false)
   const [disputedSubmissions, setDisputedSubmissions] = useState([])
 
   useEffect(() => {
     fetchDisputed()
+    // Stay signed in across page loads while the sign-in cookie is valid.
+    fetch('/api/admin/session').then(r => r.json()).then(d => { if (d.admin) setIsAdmin(true) }).catch(() => {})
   }, [])
 
   const fetchDisputed = async () => {
@@ -416,11 +421,29 @@ function AdminPanel({ isAdmin, setIsAdmin, pendingSubmissions, teams, getTeamNam
     if (data) setDisputedSubmissions(data)
   }
 
-  const handleLogin = (e) => {
+  // The password is checked on the server, so it is never in the page code.
+  const handleLogin = async (e) => {
     e.preventDefault()
-    if (adminKey === process.env.NEXT_PUBLIC_ADMIN_PASSWORD || adminKey === 'hdc2025') {
-      setIsAdmin(true)
+    setLoginError(null)
+    setLoginBusy(true)
+    try {
+      const res = await fetch('/api/admin/session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: adminKey }),
+      })
+      const data = await res.json()
+      if (data.admin) { setIsAdmin(true); setAdminKey('') }
+      else setLoginError(data.error || 'That password is not right.')
+    } catch {
+      setLoginError('Could not reach the server. Try again.')
     }
+    setLoginBusy(false)
+  }
+
+  const handleLogout = async () => {
+    try { await fetch('/api/admin/session', { method: 'DELETE' }) } catch {}
+    setIsAdmin(false)
   }
 
   const approveSubmission = async (submission) => {
@@ -477,13 +500,17 @@ function AdminPanel({ isAdmin, setIsAdmin, pendingSubmissions, teams, getTeamNam
               value={adminKey}
               onChange={(e) => setAdminKey(e.target.value)}
               placeholder="Admin password"
+              aria-label="Admin password"
+              autoComplete="current-password"
               className="w-full px-4 py-3 bg-white/5 border border-white/10 rounded-lg focus:outline-none focus:border-cyan-500"
             />
+            {loginError && <div role="alert" className="p-3 bg-red-500/20 text-red-400 rounded-lg text-sm">{loginError}</div>}
             <button
               type="submit"
-              className="w-full py-3 bg-gradient-to-r from-cyan-500 to-blue-600 rounded-lg font-bold"
+              disabled={loginBusy}
+              className="w-full py-3 bg-gradient-to-r from-cyan-500 to-blue-600 rounded-lg font-bold disabled:opacity-50"
             >
-              Login
+              {loginBusy ? 'Checking…' : 'Login'}
             </button>
           </form>
         </div>
@@ -496,7 +523,7 @@ function AdminPanel({ isAdmin, setIsAdmin, pendingSubmissions, teams, getTeamNam
       <div className="flex justify-between items-center">
         <h2 className="text-2xl font-bold">Admin Panel</h2>
         <button 
-          onClick={() => setIsAdmin(false)}
+          onClick={handleLogout}
           className="px-4 py-2 bg-white/10 rounded-lg text-sm hover:bg-white/20"
         >
           Logout
@@ -575,6 +602,8 @@ function AdminPanel({ isAdmin, setIsAdmin, pendingSubmissions, teams, getTeamNam
           )}
         </div>
       </div>
+
+      <ContentManager />
 
       <SeasonManager seasons={seasons} onDataChange={onDataChange} />
 

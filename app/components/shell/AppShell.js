@@ -15,7 +15,17 @@ function TwitchIcon() {
   )
 }
 
-export default function AppShell({ seasonLabel, children }) {
+// Only same-site paths and https links are allowed in the announcement bar.
+function safeLink(href) {
+  const value = String(href || '').trim()
+  if (/^\/[^/\\]/.test(value) || value === '/') return { href: value, external: false }
+  if (/^https:\/\//i.test(value)) return { href: value, external: true }
+  return null
+}
+
+export default function AppShell({ seasonLabel, announcement, announcementLink, footerText, children }) {
+  const notice = String(announcement || '').trim()
+  const noticeLink = safeLink(announcementLink)
   const bottomItems = BOTTOM.map(href => NAV.find(n => n.href === href))
   return (
     <>
@@ -23,10 +33,10 @@ export default function AppShell({ seasonLabel, children }) {
       <div className="mx-auto max-w-shell lg:flex">
         <aside className="hidden w-60 shrink-0 border-r border-edge lg:block">
           <div className="sticky top-0 flex h-screen flex-col overflow-y-auto py-6">
-            <Link href="/" className="mb-6 flex items-center gap-3 px-4">
-              <Image src="/logo-192.png" alt="" width={48} height={48} priority className="h-12 w-12 rounded-full" />
-              <span className="font-display text-sm font-bold uppercase leading-tight tracking-[0.06em] text-ink">
-                Halo Divisional<br />Championship
+            <Link href="/" className="mb-6 block px-4">
+              <Image src="/hdc-wordmark.png" alt="HDC" width={800} height={339} priority className="h-auto w-40" />
+              <span className="mt-2 block font-display text-[0.7rem] font-semibold uppercase leading-tight tracking-[0.1em] text-ink-dim">
+                Halo Divisional Championship
               </span>
             </Link>
             <nav aria-label="Primary">
@@ -46,9 +56,8 @@ export default function AppShell({ seasonLabel, children }) {
         <div className="min-w-0 flex-1">
           <header className="sticky top-0 z-40 border-b border-edge bg-void">
             <div className="flex h-16 items-center gap-3 px-4 sm:px-6 lg:px-10">
-              <Link href="/" className="flex items-center gap-2 lg:hidden">
-                <Image src="/logo-192.png" alt="" width={36} height={36} priority className="h-9 w-9 rounded-full" />
-                <span className="font-display text-sm font-bold uppercase tracking-[0.08em] text-ink">HDC</span>
+              <Link href="/" className="flex items-center lg:hidden">
+                <Image src="/hdc-wordmark.png" alt="HDC, Halo Divisional Championship" width={800} height={339} priority className="h-9 w-auto" />
               </Link>
               {seasonLabel && (
                 <div className="hidden items-center gap-2 lg:flex">
@@ -72,6 +81,16 @@ export default function AppShell({ seasonLabel, children }) {
             </div>
           </header>
 
+          {notice && (
+            <div role="status" className="border-b border-spartan/40 bg-spartan/10 px-4 py-2.5 text-center text-sm text-ink sm:px-6 lg:px-10">
+              {noticeLink ? (
+                <a href={noticeLink.href} {...(noticeLink.external ? { target: '_blank', rel: 'noopener noreferrer' } : {})} className="underline decoration-spartan underline-offset-4 hover:text-spartan">
+                  {notice}
+                </a>
+              ) : notice}
+            </div>
+          )}
+
           <main id="main" className="px-4 py-8 sm:px-6 lg:px-10 lg:py-10">{children}</main>
 
           <footer className="border-t border-edge px-4 pb-28 pt-10 sm:px-6 lg:px-10 lg:pb-10">
@@ -79,7 +98,7 @@ export default function AppShell({ seasonLabel, children }) {
               <div>
                 <div className="eyebrow mb-2">The league</div>
                 <p className="max-w-sm text-sm text-ink-dim">
-                  The online league of the European competitive Halo scene. Weekly 4v4 series, divisions by skill, every result and stat line on record. Online only, and not affiliated with European Halo League or HCS.
+                  {footerText}
                 </p>
               </div>
               <div>

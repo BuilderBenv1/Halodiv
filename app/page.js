@@ -13,6 +13,7 @@ import {
 } from '../lib/queries'
 import { SITE, SPONSORS, absoluteUrl } from '../lib/site'
 import { ARTICLES } from '../lib/halo-content'
+import { getLeagueContent } from '../lib/content'
 import { cleanSeasonLabel } from '../lib/seo'
 import { formatNumber, formatRange } from '../lib/format'
 import { slugify } from '../lib/slug'
@@ -21,9 +22,9 @@ export const revalidate = 60
 
 export default async function OverviewPage() {
   const { season, row, seasons } = await getSeasonContext()
-  const [teams, standingsRows, matches, fixtures, signups, totals] = await Promise.all([
+  const [teams, standingsRows, matches, fixtures, signups, totals, c] = await Promise.all([
     getTeams(season), getStandingsRows(season), getMatches(season), getFixtures(season),
-    getOpenSignups(season), getLeagueTotals(),
+    getOpenSignups(season), getLeagueTotals(), getLeagueContent(),
   ])
 
   const label = cleanSeasonLabel(row?.label, season)
@@ -43,15 +44,17 @@ export default async function OverviewPage() {
     <div className="space-y-14">
       {/* Hero */}
       <section aria-labelledby="hero-title">
-        <Panel accent bodyClassName="relative overflow-hidden px-6 py-10 sm:px-10 sm:py-14">
-          <div className="grid items-center gap-8 lg:grid-cols-[1fr_auto]">
-            <div>
-              <div className="eyebrow mb-3">European competitive Halo · online league · since January 2026</div>
+        <Panel accent bodyClassName="relative overflow-hidden">
+          <Image src="/hdc-backdrop.jpg" alt="" fill priority sizes="(min-width: 1024px) 1300px, 100vw" className="object-cover object-center opacity-60" />
+          <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-r from-panel via-panel/90 to-panel/20" />
+          <div className="relative px-6 py-10 sm:px-10 sm:py-14">
+            <div className="max-w-2xl">
+              <div className="eyebrow mb-3">{c('home.eyebrow')}</div>
               <h1 id="hero-title" className="font-display text-4xl font-bold leading-[1.05] text-ink sm:text-5xl xl:text-6xl">
                 Halo Divisional Championship
               </h1>
               <p className="mt-4 max-w-2xl text-lg text-ink-dim">
-                The online ladder for European competitive Halo. Teams of four are ranked in divisions, play a series a week, and every result and stat line goes on the record. No wagers and no prize money: you play for your place in the table.
+                {c('home.lede')}
               </p>
               <div className="mt-7 flex flex-wrap items-center gap-3">
                 <Link href="/get-involved" className="btn btn-primary">Join the league</Link>
@@ -65,7 +68,6 @@ export default async function OverviewPage() {
                 </p>
               )}
             </div>
-            <Image src="/logo.png" alt="Halo Divisional Championship Europe crest" width={240} height={240} priority className="glow hidden h-60 w-60 lg:block" />
           </div>
         </Panel>
       </section>
@@ -183,9 +185,9 @@ export default async function OverviewPage() {
         <SectionLabel eyebrow="Briefing" title="How the league works" id="how-title" href="/about" linkLabel="Format in full" />
         <div className="grid gap-4 md:grid-cols-3">
           {[
-            { n: '01', t: 'Sign up alone or with friends', d: 'Enter as a solo, duo or trio and the admins place you in a team, or bring a full team of four.' },
-            { n: '02', t: 'Get placed in a division', d: 'Teams are grouped by skill so the series you play are close. Every division has its own table.' },
-            { n: '03', t: 'Play one series a week', d: 'Arrange your match with the other team, play it, then submit the result with a Leaf scrim link. Standings and stats update from there.' },
+            { n: '01', t: c('home.step1.title'), d: c('home.step1.body') },
+            { n: '02', t: c('home.step2.title'), d: c('home.step2.body') },
+            { n: '03', t: c('home.step3.title'), d: c('home.step3.body') },
           ].map(step => (
             <Panel key={step.n} bodyClassName="px-5 py-5">
               <div className="num text-sm text-scan-dim">{step.n}</div>

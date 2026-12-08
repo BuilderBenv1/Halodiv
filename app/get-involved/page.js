@@ -2,6 +2,7 @@ import Panel from '../components/ui/Panel'
 import PageHeader from '../components/ui/PageHeader'
 import LeagueTools from '../components/tools/LeagueTools'
 import { pageMeta } from '../../lib/seo'
+import { getLeagueContent, lines } from '../../lib/content'
 import { SITE } from '../../lib/site'
 
 export const revalidate = 60
@@ -18,13 +19,17 @@ const WAYS = [
   { title: 'Help run the league', body: 'Admins, moderators and volunteers keep the fixtures moving. More hands are welcome.', subject: 'Volunteer Inquiry', cta: 'Email about volunteering' },
 ]
 
-export default function GetInvolvedPage() {
+export default async function GetInvolvedPage() {
+  const c = await getLeagueContent()
+  const steps = lines(c('join.steps'))
+  const note = c('join.note')
+
   return (
     <>
       <PageHeader
         eyebrow="Enlist"
         title="Join the Halo Divisional Championship"
-        lede="All skill levels are welcome. Sign up on your own, with one or two friends, or as a full team of four, and the admins will sort the divisions before the next season starts."
+        lede={c('join.lede')}
         trail={[{ name: 'Join the league', href: '/get-involved' }]}
       />
 
@@ -38,11 +43,9 @@ export default function GetInvolvedPage() {
           <Panel bodyClassName="px-6 py-6">
             <h2 id="next-title" className="font-display text-lg font-semibold text-ink">What happens after you sign up</h2>
             <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm text-ink-dim marker:text-scan-dim">
-              <li>Your signup goes to the admins straight away and shows on the free agents list.</li>
-              <li>Solos, duos and trios are combined into teams of four. Full teams are placed as they are.</li>
-              <li>Teams are put into a division and the fixtures are published on this site.</li>
-              <li>Announcements and match scheduling happen on Discord, so join the server as well.</li>
+              {steps.map((step, i) => <li key={i}>{step}</li>)}
             </ol>
+            {note && <p className="mt-4 whitespace-pre-line text-sm text-ink-dim">{note}</p>}
             <a href={SITE.discord} target="_blank" rel="noopener noreferrer" className="btn mt-5 bg-[#5865F2] text-white hover:bg-[#4752C4]">Join the Discord server</a>
           </Panel>
         </section>

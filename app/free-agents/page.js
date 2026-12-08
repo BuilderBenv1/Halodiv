@@ -6,6 +6,7 @@ import { getSeasonContext, getOpenSignups, getFreeAgents } from '../../lib/queri
 import { pageMeta, cleanSeasonLabel } from '../../lib/seo'
 import { formatDate } from '../../lib/format'
 import { SITE } from '../../lib/site'
+import { getLeagueContent } from '../../lib/content'
 
 export const revalidate = 60
 
@@ -19,7 +20,7 @@ const SIZE = ['', 'Solo', 'Duo', 'Trio', 'Full team']
 
 export default async function FreeAgentsPage() {
   const { season, row } = await getSeasonContext()
-  const [signups, agents] = await Promise.all([getOpenSignups(season), getFreeAgents()])
+  const [signups, agents, c] = await Promise.all([getOpenSignups(season), getFreeAgents(), getLeagueContent()])
   const label = cleanSeasonLabel(row?.label, season)
   const groups = signups.filter(s => s.group_size < 4)
   const fullTeams = signups.filter(s => s.group_size === 4)
@@ -29,7 +30,7 @@ export default async function FreeAgentsPage() {
       <PageHeader
         eyebrow="Reserve"
         title="Free agents"
-        lede={`Players who have signed up for ${label} and are waiting to be placed in a team. Recruitment happens on Discord: if you need a fourth, or a team, this is who is available.`}
+        lede={c('freeagents.lede')}
         trail={[{ name: 'Free agents', href: '/free-agents' }]}
       />
 

@@ -4,6 +4,7 @@ import JsonLd from './components/ui/JsonLd'
 import { textScaleScript } from './components/shell/TextScale'
 import { SITE, absoluteUrl } from '../lib/site'
 import { getSeasonContext } from '../lib/queries'
+import { getLeagueContent } from '../lib/content'
 
 export const revalidate = 60
 
@@ -39,7 +40,7 @@ export const metadata = {
 export const viewport = { themeColor: '#0A0E12', colorScheme: 'dark' }
 
 export default async function RootLayout({ children }) {
-  const { row } = await getSeasonContext()
+  const [{ row }, c] = await Promise.all([getSeasonContext(), getLeagueContent()])
   const seasonLabel = row?.label ? row.label.replace(/\s*\(.*\)\s*$/, '') : null
 
   return (
@@ -48,7 +49,14 @@ export default async function RootLayout({ children }) {
         <script dangerouslySetInnerHTML={{ __html: textScaleScript }} />
       </head>
       <body className="font-sans antialiased">
-        <AppShell seasonLabel={row?.is_current ? seasonLabel : null}>{children}</AppShell>
+        <AppShell
+          seasonLabel={row?.is_current ? seasonLabel : null}
+          announcement={c('site.announcement')}
+          announcementLink={c('site.announcementLink')}
+          footerText={c('site.footer')}
+        >
+          {children}
+        </AppShell>
         <JsonLd data={{
           '@context': 'https://schema.org',
           '@graph': [
