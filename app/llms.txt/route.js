@@ -40,7 +40,7 @@ export async function GET() {
     '',
     ...divisions.map(({ division, table }) => {
       const top = table[0]
-      return `- ${divisionInfo[division]?.name || `Division ${division}`}: ${top.name} (${top.wins} wins, ${top.losses} losses, map difference ${top.map_diff > 0 ? '+' : ''}${top.map_diff})`
+      return `- ${divisionInfo[division]?.name || `Division ${division}`}: ${top.name} (${top.wins} ${top.wins === 1 ? 'win' : 'wins'}, ${top.losses} ${top.losses === 1 ? 'loss' : 'losses'}, map difference ${top.map_diff > 0 ? '+' : ''}${top.map_diff})`
     }),
     '',
     '## League pages',

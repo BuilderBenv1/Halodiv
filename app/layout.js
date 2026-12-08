@@ -7,8 +7,11 @@ import { getSeasonContext } from '../lib/queries'
 
 export const revalidate = 60
 
-const verification = {}
-if (process.env.GOOGLE_SITE_VERIFICATION) verification.google = process.env.GOOGLE_SITE_VERIFICATION
+// Search Console ownership tag. Public by design; the env var only exists so
+// it can be swapped without a code change.
+const verification = {
+  google: process.env.GOOGLE_SITE_VERIFICATION || 'RnUXSlGwLLlIHEHl_3JdkTW30KeB9_cYtK0hNe5XyO4',
+}
 if (process.env.BING_SITE_VERIFICATION) verification.other = { 'msvalidate.01': process.env.BING_SITE_VERIFICATION }
 
 export const metadata = {
