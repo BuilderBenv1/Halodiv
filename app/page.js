@@ -2181,11 +2181,14 @@ function LeafStatsUpload({ teams, onSuccess, showDivisionSelect = true, availabl
           }
         })
 
-        console.log(`Inserting ${playerStats.length} player stats for game ${i + 1}`)
-        const { error: statsError } = await supabase.from('player_stats').insert(playerStats)
-        if (statsError) {
-          console.error('Error inserting player stats:', statsError)
-          throw statsError
+        // Leaf can block per-game stats; in that case only the results are recorded
+        if (playerStats.length > 0) {
+          console.log(`Inserting ${playerStats.length} player stats for game ${i + 1}`)
+          const { error: statsError } = await supabase.from('player_stats').insert(playerStats)
+          if (statsError) {
+            console.error('Error inserting player stats:', statsError)
+            throw statsError
+          }
         }
       }
 
@@ -2272,6 +2275,12 @@ function LeafStatsUpload({ teams, onSuccess, showDivisionSelect = true, availabl
               )}
             </div>
             
+            {preview.statsUnavailable && (
+              <div className="text-xs bg-yellow-500/10 border border-yellow-500/30 text-yellow-300 rounded p-2">
+                Leaf is not sharing per-player stats for this scrim, so only the map results will be recorded. Please check both teams below are correct before uploading.
+              </div>
+            )}
+
             {/* Team A */}
             <div className="bg-white/5 rounded p-3 space-y-2">
               <div className="text-xs text-gray-400">Team A: {preview.team0Gamertags?.join(', ')}</div>

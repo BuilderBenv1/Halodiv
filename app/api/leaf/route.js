@@ -21,6 +21,10 @@ export async function POST(request) {
     }
     
     const html = await matchesResponse.text()
+
+    if (isBotChallenge(html)) {
+      return NextResponse.json({ error: 'Leaf is blocking automated access to this scrim page right now. Please try again later or ask an admin to enter the result manually.' }, { status: 502 })
+    }
     
     // Extract game IDs from the HTML
     // Pattern: <a href="https://leafapp.co/game/{uuid}">
@@ -39,6 +43,7 @@ export async function POST(request) {
     
     // Fetch CSV for each game
     const allGames = []
+    let blockedCsvCount = 0
     
     for (const gameId of gameIds) {
       const csvUrl = `https://leafapp.co/game/${gameId}/csv`
@@ -50,25 +55,44 @@ export async function POST(request) {
       }
       
       const csvText = await csvResponse.text()
+      // Leaf now serves an anti-bot challenge page (HTML, status 200) instead of the CSV
+      if (isBotChallenge(csvText)) {
+        blockedCsvCount++
+        continue
+      }
       const gameData = parseLeafCsv(csvText, gameId)
       if (gameData) {
         allGames.push(gameData)
       }
     }
     
-    if (allGames.length === 0) {
-      return NextResponse.json({ error: 'Failed to parse any game data' }, { status: 500 })
+    // If any per-game CSV was blocked, fall back to the scrim matches page itself,
+    // which lists map, mode, score and the winning team's gamertags for every game.
+    // Per-player stats are not available in this mode.
+    let statsUnavailable = false
+    let mergedGames
+    if (blockedCsvCount > 0 || allGames.length === 0) {
+      const fallbackGames = parseMatchesPage(html)
+      if (fallbackGames.length === 0) {
+        if (blockedCsvCount > 0) {
+          console.error(`[leaf] scrim ${scrimId}: ${blockedCsvCount}/${gameIds.length} game CSVs blocked by bot challenge and matches page could not be parsed`)
+          return NextResponse.json({ error: 'Leaf is blocking automated access to game data and the scrim page could not be read. Please ask an admin to enter the result manually.' }, { status: 502 })
+        }
+        return NextResponse.json({ error: 'Failed to parse any game data' }, { status: 500 })
+      }
+      console.warn(`[leaf] scrim ${scrimId}: ${blockedCsvCount}/${gameIds.length} game CSVs blocked by bot challenge - using matches page (no player stats)`)
+      statsUnavailable = true
+      mergedGames = fallbackGames
+    } else {
+      // Merge split games (same map + variant where kills don't add up correctly)
+      mergedGames = mergeSplitGames(allGames)
     }
-    
-    // Merge split games (same map + variant where kills don't add up correctly)
-    const mergedGames = mergeSplitGames(allGames)
     
     // Filter out void games (0-0, very short games, or orphan crashed games)
     const validGames = mergedGames.filter(g => {
       const totalKills = g.players.reduce((sum, p) => sum + p.kills, 0)
       const hasActivity = totalKills > 0 || g.winnerScore > 0 || g.loserScore > 0
       const hasResult = g.winningGamertags && g.winningGamertags.length > 0
-      console.log('[leaf-filter]', g.map, g.variant, 'kills='+totalKills, 'winnerScore='+g.winnerScore, 'loserScore='+g.loserScore, 'winnerGTs='+JSON.stringify(g.winningGamertags?.slice(0,2)), 'hasActivity='+hasActivity, 'hasResult='+hasResult)
       return hasActivity && hasResult
     })
     
@@ -117,12 +141,86 @@ export async function POST(request) {
       team1Gamertags: teamBGamertags,
       team0Wins,
       team1Wins,
+      statsUnavailable,
     })
     
   } catch (error) {
     console.error('Leaf API error:', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
+}
+
+// Leaf sits behind an anti-bot challenge (Anubis) that returns an HTML page with status 200
+function isBotChallenge(text) {
+  if (!text) return false
+  const head = text.slice(0, 2000).toLowerCase()
+  return (head.includes('<!doctype html') || head.includes('<html')) &&
+    (head.includes('not a bot') || head.includes('anubis'))
+}
+
+function decodeEntities(str) {
+  return str
+    .replace(/&#0*39;|&apos;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&')
+    .trim()
+}
+
+// Build game results from the scrim matches page: one card per game with
+// map, mode, final score and the winning team's gamertags (emblem tooltips).
+function parseMatchesPage(html) {
+  const chunks = html.split(/<article\b/).slice(1)
+  const games = []
+
+  for (const chunk of chunks) {
+    const card = chunk.split('</article>')[0]
+    const link = card.match(/href="https:\/\/leafapp\.co\/game\/([a-f0-9-]{36})"[^>]*>\s*([^<]+?)\s*<\/a>/)
+    const score = card.match(/class="tag[^"]*"[^>]*>\s*(\d+)\s*-\s*(\d+)\s*</)
+    if (!link || !score) continue
+
+    const variantMatch = card.match(/class="subtitle"[^>]*>\s*([^<]+?)\s*</)
+    const winners = []
+    const tipRegex = /data-tooltip="([^"]*)"/g
+    let tip
+    while ((tip = tipRegex.exec(card)) !== null) {
+      const gt = decodeEntities(tip[1])
+      if (gt && !winners.some(w => w.toLowerCase() === gt.toLowerCase())) winners.push(gt)
+    }
+
+    const a = parseInt(score[1]) || 0
+    const b = parseInt(score[2]) || 0
+    // A level score or no listed winners means we cannot tell who won - skip rather than guess
+    if (a === b || winners.length === 0) continue
+
+    games.push({
+      matchId: link[1],
+      map: decodeEntities(link[2]).replace(' - Ranked', ''),
+      variant: variantMatch ? decodeEntities(variantMatch[1]) : 'Unknown',
+      date: null,
+      duration: null,
+      winnerScore: Math.max(a, b),
+      loserScore: Math.min(a, b),
+      winningGamertags: winners,
+      losingGamertags: [],
+      players: [],
+    })
+  }
+
+  // Work out the two rosters from who won which game, then fill in each game's losers
+  if (games.length > 0) {
+    const teamA = games[0].winningGamertags
+    const teamALower = teamA.map(t => t.toLowerCase())
+    const isTeamA = g => g.winningGamertags.some(gt => teamALower.includes(gt.toLowerCase()))
+    const otherGame = games.find(g => !isTeamA(g))
+    const teamB = otherGame ? otherGame.winningGamertags : []
+    games.forEach(g => {
+      g.losingGamertags = isTeamA(g) ? teamB : teamA
+    })
+  }
+
+  return games
 }
 
 function mergeSplitGames(games) {
@@ -488,11 +586,6 @@ function parseLeafCsv(csvText, gameId) {
         const lowScore = Math.min(...scores)
         winningPlayers = rows.filter(r => (parseInt(r.TeamScore) || 0) === highScore)
         losingPlayers  = rows.filter(r => (parseInt(r.TeamScore) || 0) === lowScore)
-      } else {
-        // All same score or no scores — treat first half as team A, second as team B
-        const half = Math.floor(rows.length / 2)
-        winningPlayers = rows.slice(0, half)
-        losingPlayers  = rows.slice(half)
       }
     }
 
