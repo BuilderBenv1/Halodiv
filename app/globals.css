@@ -1,35 +1,138 @@
+@import '@fontsource/chakra-petch/latin-500.css';
+@import '@fontsource/chakra-petch/latin-600.css';
+@import '@fontsource/chakra-petch/latin-700.css';
+@import '@fontsource-variable/inter/wght.css';
+@import '@fontsource-variable/jetbrains-mono/wght.css';
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --hdc-text-scale: 1;
+  --chamfer: 12px;
+  color-scheme: dark;
+}
+
 html {
+  font-size: calc(100% * var(--hdc-text-scale));
   scroll-behavior: smooth;
+  scroll-padding-top: 5rem;
 }
 
 body {
-  background-color: #0a0a0f;
+  background-color: #0A0E12;
+  color: #E6EDF3;
+  /* Hex grid at low opacity, the one piece of page-level texture. */
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='97' viewBox='0 0 56 97'%3E%3Cpath d='M28 0l28 16.2v32.3L28 64.7 0 48.5V16.2zM28 64.7v32.3M0 48.5L-28 64.7M56 48.5l28 16.2' fill='none' stroke='%233DD6F5' stroke-opacity='.045'/%3E%3C/svg%3E");
+  background-attachment: fixed;
 }
 
-/* Custom scrollbar */
-::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+::selection { background: rgb(61 214 245 / 0.3); }
+
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: rgb(255 255 255 / 0.04); }
+::-webkit-scrollbar-thumb { background: rgb(61 214 245 / 0.3); border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: rgb(61 214 245 / 0.5); }
+
+:focus-visible { outline: 2px solid #3DD6F5; outline-offset: 2px; }
+
+@layer components {
+  /* Chamfered panel: a 45deg cut on the top-left and bottom-right corners.
+     The outer element is the border colour with 1px padding, the inner one
+     carries the fill, which gives a true chamfered border. */
+  .panel {
+    --cut: polygon(var(--chamfer) 0, 100% 0, 100% calc(100% - var(--chamfer)), calc(100% - var(--chamfer)) 100%, 0 100%, 0 var(--chamfer));
+    clip-path: var(--cut);
+    background: #1C2733;
+    padding: 1px;
+  }
+  .panel > .panel-body {
+    clip-path: var(--cut);
+    background: #111820;
+    height: 100%;
+  }
+  .panel-sm { --chamfer: 8px; }
+  .panel-accent { background: linear-gradient(135deg, #3DD6F5 0, #1B7F96 28%, #1C2733 60%); }
+
+  .eyebrow {
+    font-family: theme('fontFamily.display');
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: #3DD6F5;
+  }
+
+  /* Section rule with a short accent cap at the left end. */
+  .rule-cap {
+    position: relative;
+    height: 1px;
+    background: #1C2733;
+  }
+  .rule-cap::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: -1px;
+    width: 32px;
+    height: 2px;
+    background: #3DD6F5;
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    font-family: theme('fontFamily.display');
+    font-weight: 600;
+    font-size: 0.875rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    padding: 0.7rem 1.25rem;
+    clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+    transition: background-color 150ms ease-out, color 150ms ease-out;
+  }
+  .btn-primary { background: #3DD6F5; color: #06222B; }
+  .btn-primary:hover { background: #7FE5FA; }
+  .btn-ghost { background: #18212C; color: #E6EDF3; }
+  .btn-ghost:hover { background: #223040; }
+
+  .num { font-family: theme('fontFamily.mono'); font-variant-numeric: tabular-nums; }
+
+  .data-table { width: 100%; border-collapse: collapse; }
+  .data-table th {
+    font-family: theme('fontFamily.display');
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: #93A1B2;
+    background: #18212C;
+    padding: 0.7rem 0.75rem;
+    white-space: nowrap;
+  }
+  .data-table td { padding: 0.7rem 0.75rem; border-top: 1px solid #1C2733; }
+  .data-table tbody tr:hover td { background: rgb(61 214 245 / 0.04); }
+
+  .prose-hdc { color: #C9D4DF; line-height: 1.7; max-width: 46rem; }
+  .prose-hdc h2 { font-family: theme('fontFamily.display'); font-weight: 600; font-size: 1.5rem; color: #E6EDF3; margin: 2.5rem 0 0.75rem; line-height: 1.25; }
+  .prose-hdc h3 { font-family: theme('fontFamily.display'); font-weight: 600; font-size: 1.15rem; color: #E6EDF3; margin: 1.75rem 0 0.5rem; }
+  .prose-hdc p { margin: 0 0 1rem; }
+  .prose-hdc ul, .prose-hdc ol { margin: 0 0 1rem 1.25rem; }
+  .prose-hdc ul { list-style: square; }
+  .prose-hdc ol { list-style: decimal; }
+  .prose-hdc li { margin-bottom: 0.4rem; }
+  .prose-hdc li::marker { color: #1B7F96; }
+  .prose-hdc a { color: #3DD6F5; text-decoration: underline; text-decoration-color: #1B7F96; text-underline-offset: 3px; }
+  .prose-hdc a:hover { text-decoration-color: #3DD6F5; }
+  .prose-hdc strong { color: #E6EDF3; font-weight: 600; }
 }
 
-::-webkit-scrollbar-track {
-  background: rgba(255, 255, 255, 0.05);
-}
+.glow { filter: drop-shadow(0 0 12px rgb(61 214 245 / 0.25)); }
 
-::-webkit-scrollbar-thumb {
-  background: rgba(6, 182, 212, 0.3);
-  border-radius: 4px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: rgba(6, 182, 212, 0.5);
-}
-
-/* Selection */
-::selection {
-  background: rgba(6, 182, 212, 0.3);
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
 }
