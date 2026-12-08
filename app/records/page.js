@@ -20,14 +20,14 @@ export default async function RecordsPage() {
   const currentSeason = resolveCurrentSeason(seasons)
   const table = buildAllTime(allTeams, allMatches)
     .filter(r => r.played > 0)
-    .sort((a, b) => (b.wins - a.wins) || (b.winRate - a.winRate) || (b.mapDiff - a.mapDiff))
+    .sort((a, b) => ((b.wins - b.losses) - (a.wins - a.losses)) || (b.winRate - a.winRate) || (b.mapDiff - a.mapDiff))
 
   return (
     <>
       <PageHeader
         eyebrow="Service record"
         title="All-time team records"
-        lede={`Every series from every season, added up. ${table.length} teams have a result on record across ${seasons.length} seasons. Ranked by series wins, then win rate.`}
+        lede={`Every series from every season, added up. ${table.length} teams have a result on record across ${seasons.length} seasons. Ranked by series difference (wins minus losses), then win rate.`}
         trail={[{ name: 'Records', href: '/records' }]}
       />
 
