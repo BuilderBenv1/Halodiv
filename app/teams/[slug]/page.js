@@ -6,8 +6,9 @@ import StatTile from '../../components/ui/StatTile'
 import JsonLd from '../../components/ui/JsonLd'
 import { divisionName } from '../../components/ui/DivisionNav'
 import {
-  getAllTeams, getSeasons, getTeams, getMatches, getStandingsRows, getTeamStats, aggregatePlayers, isPlayed,
+  getAllTeams, getSeasons, getTeams, getMatches, getStandingsRows, getTeamStats, aggregatePlayers, isPlayed, formFor,
 } from '../../../lib/queries'
+import Form from '../../components/ui/Form'
 import { resolveCurrentSeason } from '../../../lib/constants'
 import { pageMeta, cleanSeasonLabel } from '../../../lib/seo'
 import { slugify } from '../../../lib/slug'
@@ -82,7 +83,15 @@ export default async function TeamPage({ params, searchParams }) {
         <StatTile label="Maps won / lost" value={`${current.maps_won}-${current.maps_lost}`} />
         <StatTile label="Map difference" value={`${current.map_diff > 0 ? '+' : ''}${current.map_diff}`} warm />
       </div>
-      <p className="mt-3 text-sm text-ink-dim">
+      <p className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-ink-dim">
+        <span className="flex items-center gap-2">Form <Form results={formFor(team.id, matches)} /></span>
+        {entries.length > 1 && (
+          <span>
+            All-time: {entries.reduce((n, e, i) => n + record(e, i).wins, 0)} wins, {entries.reduce((n, e, i) => n + record(e, i).losses, 0)} losses over {entries.length} seasons
+          </span>
+        )}
+      </p>
+      <p className="mt-2 text-sm text-ink-dim">
         See where they sit in the <Link href={`${standingsHref}#division-${team.division}`} className="text-scan hover:text-white">{divisionName(team.division)} table</Link>.
       </p>
 

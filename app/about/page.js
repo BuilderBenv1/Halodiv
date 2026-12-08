@@ -28,7 +28,15 @@ export default async function AboutPage() {
   const faqs = [
     {
       q: 'What is the Halo Divisional Championship?',
-      a: `The Halo Divisional Championship (HDC) is a community-run European Halo league. Teams of four play Halo Infinite in skill-based divisions, one series a week, and every result and player stat is published on this site. It has run since January 2026 and is now in ${label}.`,
+      a: `The Halo Divisional Championship (HDC) is the online league of the European competitive Halo scene. Teams of four play Halo Infinite in skill-based divisions, one series a week, and every result and player stat is published on this site. Think of an old-style online ladder, for Halo only and without the money. It has run since January 2026 and is now in ${label}.`,
+    },
+    {
+      q: 'Is there prize money, or do teams play for money?',
+      a: 'No. There are no wagers and no prize money in the league. Teams play for their place in the table and for a record that is kept across seasons.',
+    },
+    {
+      q: 'Does HDC run LAN events? Is it part of European Halo League?',
+      a: 'HDC is online only and is not affiliated with European Halo League (EHL). EHL runs scrims, tournaments and the European LAN events. The two are separate organisations in the same scene, and many HDC teams and players also compete at EHL events.',
     },
     {
       q: 'Who can play?',
@@ -75,7 +83,7 @@ export default async function AboutPage() {
       <PageHeader
         eyebrow="Briefing"
         title="About the Halo Divisional Championship"
-        lede="A community-run European Halo league: Halo Infinite 4v4, a division for every skill level, one series a week."
+        lede="The online league of the European competitive Halo scene: Halo Infinite 4v4, a division for every skill level, one series a week."
         trail={[{ name: 'About & format', href: '/about' }]}
       />
 
@@ -86,7 +94,12 @@ export default async function AboutPage() {
             HDC is a league, not a one-off tournament. Teams are placed in divisions by skill, each team plays one series a week against another team in its division, and the table is settled over the season. It started in January 2026 and has run {seasons.length} seasons since, with {formatNumber(totals.series)} series and {formatNumber(totals.games)} games on record.
           </p>
           <p>
-            {label} has {teams.length} teams in {divisionCount} divisions. The <Link href="/standings">standings</Link>, <Link href="/fixtures">fixtures and results</Link> and <Link href="/leaderboards">player leaderboards</Link> are all public.
+            {label} has {teams.length} teams in {divisionCount} divisions. The <Link href="/standings">standings</Link>, <Link href="/fixtures">fixtures and results</Link>, <Link href="/leaderboards">player leaderboards</Link> and <Link href="/records">all-time records</Link> are all public.
+          </p>
+
+          <h2>Where it fits in the scene</h2>
+          <p>
+            HDC is the online side: a ladder you play from home, for standing and not for money. The LAN side of European Halo is run by European Halo League, a separate organisation that HDC is not affiliated with. Plenty of teams do both, and the <Link href="/halo/european-halo-scene">guide to the European scene</Link> explains who runs what.
           </p>
 
           <h2>Format</h2>

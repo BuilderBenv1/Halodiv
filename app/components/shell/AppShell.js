@@ -79,7 +79,7 @@ export default function AppShell({ seasonLabel, children }) {
               <div>
                 <div className="eyebrow mb-2">The league</div>
                 <p className="max-w-sm text-sm text-ink-dim">
-                  A community-run European Halo league. Weekly 4v4 series, divisions by skill, every result and stat line published here.
+                  The online league of the European competitive Halo scene. Weekly 4v4 series, divisions by skill, every result and stat line on record. Online only, and not affiliated with European Halo League or HCS.
                 </p>
               </div>
               <div>

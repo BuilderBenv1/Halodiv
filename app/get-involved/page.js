@@ -8,7 +8,7 @@ export const revalidate = 60
 
 export const metadata = pageMeta({
   title: 'Join a Halo League: Sign Up as a Solo, Duo, Trio or Team',
-  description: 'Sign up to play in the Halo Divisional Championship, a European Halo Infinite 4v4 league. Enter alone, as a duo or trio, or bring a full team of four. Sponsors, casters and volunteers welcome too.',
+  description: 'Sign up to play in the Halo Divisional Championship, the online league of the European competitive Halo scene. Enter alone, as a duo or trio, or bring a full team of four. Sponsors, casters and volunteers welcome too.',
   path: '/get-involved',
 })
 

@@ -72,7 +72,7 @@ export default async function ArticlePage({ params }) {
         <aside className="space-y-4">
           <Panel bodyClassName="px-5 py-5">
             <div className="eyebrow mb-2">Play in the league</div>
-            <p className="text-sm text-ink-dim">European Halo Infinite 4v4, divisions by skill, one series a week. Sign up alone or with a team.</p>
+            <p className="text-sm text-ink-dim">The online league for European competitive Halo. Divisions by skill, one series a week, no money involved. Sign up alone or with a team.</p>
             <Link href="/get-involved" className="btn btn-primary mt-4">Join the league</Link>
           </Panel>
           <Panel bodyClassName="px-5 py-5">

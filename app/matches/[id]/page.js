@@ -6,9 +6,10 @@ import JsonLd from '../../components/ui/JsonLd'
 import { divisionName } from '../../components/ui/DivisionNav'
 import {
   getMatch, getMatchGames, getMatchStats, getTeamsByIds, getSeasonContext, aggregatePlayers, isPlayed,
+  getAllTeams, getAllMatches, headToHead,
 } from '../../../lib/queries'
 import { pageMeta, cleanSeasonLabel } from '../../../lib/seo'
-import { teamPath } from '../../../lib/slug'
+import { teamPath, slugify } from '../../../lib/slug'
 import { formatDate, formatNumber, signed, seriesFormat } from '../../../lib/format'
 import { SITE, absoluteUrl } from '../../../lib/site'
 
@@ -83,7 +84,12 @@ export default async function MatchPage({ params }) {
   const data = await load(params.id)
   if (!data) notFound()
   const { match, team1, team2, ctx, label } = data
-  const [games, stats] = await Promise.all([getMatchGames(match.id), getMatchStats(match.id)])
+  const [games, stats, allTeams, allMatches] = await Promise.all([
+    getMatchGames(match.id), getMatchStats(match.id), getAllTeams(), getAllMatches(),
+  ])
+  const meetings = headToHead(slugify(team1.name), slugify(team2.name), allTeams, allMatches)
+  const others = meetings.filter(x => x.id !== match.id)
+  const h2h = { a: meetings.filter(x => x.a > x.b).length, b: meetings.filter(x => x.b > x.a).length }
   const played = isPlayed(match)
   const teamNames = { [team1.id]: team1.name, [team2.id]: team2.name }
   const withTeam = (lines) => aggregatePlayers(lines).map(p => ({ ...p, team_id: lines.find(l => l.player_gamertag === p.gamertag)?.team_id }))
@@ -189,6 +195,42 @@ export default async function MatchPage({ params }) {
             )
           })}
         </div>
+      )}
+
+      {others.length > 0 && (
+        <section aria-labelledby="h2h-title" className="mt-10">
+          <h2 id="h2h-title" className="mb-1 font-display text-xl font-semibold text-ink">Head to head</h2>
+          <p className="mb-3 text-sm text-ink-dim">
+            All-time series between these two team names: {team1.name} {h2h.a}, {team2.name} {h2h.b}.
+          </p>
+          <Panel bodyClassName="overflow-x-auto">
+            <table className="data-table text-sm">
+              <caption className="sr-only">Previous meetings between {team1.name} and {team2.name}</caption>
+              <thead>
+                <tr>
+                  <th scope="col" className="text-left">Season</th>
+                  <th scope="col" className="text-left">Week</th>
+                  <th scope="col" className="text-left">Division</th>
+                  <th scope="col" className="text-center">{team1.name}</th>
+                  <th scope="col" className="text-center">{team2.name}</th>
+                  <th scope="col" className="text-right"><span className="sr-only">Details</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {others.map(x => (
+                  <tr key={x.id}>
+                    <td className="whitespace-nowrap">Season {x.season}</td>
+                    <td className="num text-ink-dim">{x.week}</td>
+                    <td className="whitespace-nowrap text-ink-dim">{divisionName(x.division)}</td>
+                    <td className={`num text-center ${x.a > x.b ? 'text-mjolnir' : 'text-ink-dim'}`}>{x.a}</td>
+                    <td className={`num text-center ${x.b > x.a ? 'text-mjolnir' : 'text-ink-dim'}`}>{x.b}</td>
+                    <td className="text-right"><Link href={`/matches/${x.id}`} className="text-scan hover:text-white">Details</Link></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Panel>
+        </section>
       )}
 
       <JsonLd data={{

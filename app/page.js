@@ -46,12 +46,12 @@ export default async function OverviewPage() {
         <Panel accent bodyClassName="relative overflow-hidden px-6 py-10 sm:px-10 sm:py-14">
           <div className="grid items-center gap-8 lg:grid-cols-[1fr_auto]">
             <div>
-              <div className="eyebrow mb-3">European Halo league · running since January 2026</div>
+              <div className="eyebrow mb-3">European competitive Halo · online league · since January 2026</div>
               <h1 id="hero-title" className="font-display text-4xl font-bold leading-[1.05] text-ink sm:text-5xl xl:text-6xl">
                 Halo Divisional Championship
               </h1>
               <p className="mt-4 max-w-2xl text-lg text-ink-dim">
-                A community-run Halo Infinite 4v4 league for European players. Teams are sorted into divisions by skill, play one series a week, and every result and stat line is published here.
+                The online ladder for European competitive Halo. Teams of four are ranked in divisions, play a series a week, and every result and stat line goes on the record. No wagers and no prize money: you play for your place in the table.
               </p>
               <div className="mt-7 flex flex-wrap items-center gap-3">
                 <Link href="/get-involved" className="btn btn-primary">Join the league</Link>
@@ -82,7 +82,7 @@ export default async function OverviewPage() {
         </div>
         <p className="mt-4 text-sm text-ink-dim">
           Across all {seasons.length} seasons so far: {formatNumber(totals.series)} series, {formatNumber(totals.games)} games,{' '}
-          {formatNumber(totals.players)} players and {formatNumber(totals.teams)} teams. <Link href="/seasons" className="text-scan hover:text-white">See every season</Link>.
+          {formatNumber(totals.players)} players and {formatNumber(totals.teams)} teams. See the <Link href="/records" className="text-scan hover:text-white">all-time records</Link> or <Link href="/seasons" className="text-scan hover:text-white">every season</Link>.
         </p>
       </section>
 

@@ -22,7 +22,7 @@ function Answer({ children }) {
 }
 
 const competitive = {
-  refs: ['hcs2026', 'haloFest', 'support', 'methodical'],
+  refs: ['hcs2026', 'haloFest', 'support', 'methodical', 'ehlTournaments', 'ehlLan'],
   Body({ refs, league }) {
     const R = (id) => <Ref refs={refs} id={id} />
     return (
@@ -46,7 +46,7 @@ const competitive = {
 
         <h2>What is confirmed for 2027</h2>
         <p>
-          Nothing, at the time of writing. The official esports pages cover events up to Halo Fest and point to the HCS channels for anything after it.{R('haloFest')} A new Halo first-person shooter is in development at Methodical Games under Activision, but it has no title, no release date and no stated esports plan.{R('methodical')} We cover that separately in <Link href="/halo/next-halo-game">the next Halo game: everything confirmed so far</Link>.
+          Nothing, at the time of writing. The official esports pages cover events up to Halo Fest and point to the HCS channels for anything after it.{R('haloFest')} A new Halo first-person shooter is in development at Methodical Games under Activision, but it has no title, no release date and no stated esports plan.{R('methodical')} We cover that separately in <Link href="/halo/next-halo-game">the next Halo game: everything confirmed so far</Link>. For how the European side fits together, see <Link href="/halo/european-halo-scene">the European competitive Halo scene</Link>.
         </p>
         <p>
           The practical reading is that Halo Infinite stays the game competitive players are actually playing for the foreseeable future, and that the scene between now and the next release is run by its community.
@@ -55,9 +55,10 @@ const competitive = {
         <h2>Where you can still play organised Halo</h2>
         <ul>
           <li>
-            <strong>Halo Divisional Championship.</strong> This league: European teams in skill-based divisions, one series a week{league ? <>, with {league.teams} teams in {league.divisions} divisions this season</> : null}. <Link href="/get-involved">Sign up as a solo, duo, trio or full team</Link>.
+            <strong>Halo Divisional Championship.</strong> This league: online only, European teams in skill-based divisions, one series a week{league ? <>, with {league.teams} teams in {league.divisions} divisions this season</> : null}. <Link href="/get-involved">Sign up as a solo, duo, trio or full team</Link>.
           </li>
-          <li><strong>HCS grassroots partners.</strong> LVT and European Halo League are the community organisers HCS named as partners for 2026.{R('hcs2026')}</li>
+          <li><strong>European Halo League.</strong> The scrims, tournaments and LAN side of the European scene, and one of the grassroots partners HCS named for 2026.{R('hcs2026')} Its 2026 calendar ended with the European Halo Championship on 7 November at the University of Staffordshire, and it had no further events listed when this page was reviewed.{R('ehlTournaments')}{R('ehlLan')}</li>
+          <li><strong>LVT.</strong> The other community organiser HCS named as a 2026 partner.{R('hcs2026')}</li>
           <li><strong>Open brackets at events.</strong> DreamHack and Halo Fest both ran open brackets in 2026, with sign-up for the Halo Fest open handled on FACEIT.{R('hcs2026')}{R('haloFest')}</li>
           <li><strong>Ranked Arena in Halo Infinite.</strong> The in-game ranked playlist uses the same competitive modes and is the simplest way to practise before joining a team.</li>
         </ul>
@@ -172,7 +173,56 @@ const howTo = {
   },
 }
 
+const scene = {
+  refs: ['ehl', 'ehlTournaments', 'ehlLan', 'hcs2026', 'haloFest'],
+  Body({ refs, league }) {
+    const R = (id) => <Ref refs={refs} id={id} />
+    return (
+      <>
+        <Answer>
+          <p className="!mb-0">
+            European competitive Halo is community-run. The Halo Divisional Championship is the online league, with weekly series in skill-based divisions. European Halo League runs scrims, tournaments and the LAN events. The two are separate organisations, and plenty of teams and players do both.
+          </p>
+        </Answer>
+
+        <h2>The online league: Halo Divisional Championship</h2>
+        <p>
+          HDC is a ladder you play from home. Teams of four are placed in divisions by skill and play one best-of-five or best-of-seven series a week{league ? <>; this season that is {league.teams} teams in {league.divisions} divisions</> : null}. There are no wagers and no prize money in the league. What you play for is your place in the table and a record that is kept: every series, map and player stat line is published, and the <Link href="/records">all-time records</Link> go back to the first season in January 2026.
+        </p>
+        <p>
+          If you remember ladder sites from earlier Halo games, it is that idea, for Halo only and without the money. <Link href="/get-involved">Sign up as a solo, duo, trio or full team</Link>.
+        </p>
+
+        <h2>Scrims, tournaments and LANs: European Halo League</h2>
+        <p>
+          European Halo League (EHL) is operated by Atlas Esports and describes itself as a competition platform for Halo Infinite players in Europe, with open scrims, a seasons ladder and tournaments. It is an HCS Grassroots Partner.{R('ehl')}{R('hcs2026')}
+        </p>
+        <p>
+          EHL is also where European LAN play happens. Its LAN results list four events: European Halo Kick-Off 2025 (25 to 26 January 2025), European Halo Championship 2025 (8 to 10 November 2025), European Halo Kick-Off 2026 (7 March 2026) and European Halo Summer Clash 2026 (30 to 31 May 2026).{R('ehlLan')} Its 2026 season, the Road to the European Halo Championship, finished with the championship itself on 7 November 2026 at the University of Staffordshire&rsquo;s esports arena in Stoke-on-Trent.{R('ehlTournaments')}
+        </p>
+        <p>
+          HDC is not affiliated with EHL. The overlap is the players: names on HDC rosters also appear in EHL tournament and LAN results, which is how a small scene should work. Play your league series in the week, and travel to a LAN when there is one.
+        </p>
+
+        <h2>Official events that came to Europe</h2>
+        <p>
+          The Halo Championship Series partnered with DreamHack for Halo at DreamHack Birmingham on 27 to 29 March 2026, with a $100,000 prize pool and an open bracket.{R('hcs2026')} The official 2026 calendar ends with Halo Fest in Seattle in December.{R('haloFest')}
+        </p>
+
+        <h2>What is on the calendar now</h2>
+        <p>
+          For LAN play, nothing yet. When this page was reviewed, EHL listed every tournament as completed and showed no upcoming events, and no official Halo Infinite event had been announced for 2027.{R('ehlTournaments')}{R('haloFest')} That can change quickly, and we will update this page when it does.
+        </p>
+        <p>
+          Online play has not stopped. The league season is under way, with <Link href="/fixtures">fixtures every week</Link> and the <Link href="/standings">standings</Link> updated as results come in. More on the wider picture in <Link href="/halo/competitive-halo-2027">competitive Halo in 2027</Link>.
+        </p>
+      </>
+    )
+  },
+}
+
 export const ARTICLE_BODIES = {
+  'european-halo-scene': scene,
   'competitive-halo-2027': competitive,
   'next-halo-game': nextGame,
   'how-to-play-competitive-halo': howTo,

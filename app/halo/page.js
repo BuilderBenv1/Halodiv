@@ -20,7 +20,7 @@ export default function HaloHubPage() {
         lede="Official Halo Infinite esports has wound down, the franchise has moved under Activision, and a new studio is building the next game. These pages separate what is confirmed from what is rumour, with sources."
         trail={[{ name: 'Halo in 2027', href: '/halo' }]}
       />
-      <ul className="grid gap-4 lg:grid-cols-3">
+      <ul className="grid gap-4 md:grid-cols-2">
         {ARTICLES.map(a => (
           <li key={a.slug}>
             <Panel bodyClassName="flex h-full flex-col px-6 py-6">

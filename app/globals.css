@@ -136,3 +136,7 @@ body {
   html { scroll-behavior: auto; }
   *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
 }
+
+/* Scroll containers must contain their absolutely positioned children
+   (screen-reader-only labels in wide tables), or those widen the page. */
+.overflow-x-auto { position: relative; }

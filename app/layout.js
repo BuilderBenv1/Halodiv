@@ -17,7 +17,7 @@ if (process.env.BING_SITE_VERIFICATION) verification.other = { 'msvalidate.01': 
 export const metadata = {
   metadataBase: new URL(SITE.url),
   title: {
-    default: `${SITE.name} | European Halo League`,
+    default: `${SITE.name} | Online European Halo League`,
     template: `%s | ${SITE.name}`,
   },
   description: SITE.description,
@@ -28,7 +28,7 @@ export const metadata = {
     siteName: SITE.name,
     locale: 'en_GB',
     url: SITE.url,
-    title: `${SITE.name} | European Halo League`,
+    title: `${SITE.name} | Online European Halo League`,
     description: SITE.description,
   },
   twitter: { card: 'summary_large_image' },

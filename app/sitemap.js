@@ -20,6 +20,7 @@ export default async function sitemap() {
   entries.push({ url: url('/get-involved'), lastModified: now, changeFrequency: 'monthly', priority: 0.9 })
   entries.push({ url: url('/about'), lastModified: now, changeFrequency: 'monthly', priority: 0.8 })
   entries.push({ url: url('/seasons'), lastModified: now, changeFrequency: 'weekly', priority: 0.7 })
+  entries.push({ url: url('/records'), lastModified: now, changeFrequency: 'weekly', priority: 0.7 })
   entries.push({ url: url('/halo'), lastModified: new Date(LAST_REVIEWED), changeFrequency: 'weekly', priority: 0.8 })
   for (const a of ARTICLES) {
     entries.push({ url: url(`/halo/${a.slug}`), lastModified: new Date(LAST_REVIEWED), changeFrequency: 'weekly', priority: 0.8 })

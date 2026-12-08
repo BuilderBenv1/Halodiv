@@ -3,7 +3,8 @@ import Panel from '../components/ui/Panel'
 import PageHeader from '../components/ui/PageHeader'
 import EmptyState from '../components/ui/EmptyState'
 import DivisionNav, { DivisionDot, divisionName } from '../components/ui/DivisionNav'
-import { getSeasonContext, getTeams, getStandingsRows, buildStandings } from '../../lib/queries'
+import Form from '../components/ui/Form'
+import { getSeasonContext, getTeams, getStandingsRows, getMatches, buildStandings, formFor } from '../../lib/queries'
 import { pageMeta, seasonPath, cleanSeasonLabel } from '../../lib/seo'
 import { teamPath } from '../../lib/slug'
 
@@ -22,7 +23,7 @@ export async function generateMetadata({ searchParams }) {
 export default async function StandingsPage({ searchParams }) {
   const ctx = await getSeasonContext(searchParams?.season)
   const { season, currentSeason, row } = ctx
-  const [teams, standingsRows] = await Promise.all([getTeams(season), getStandingsRows(season)])
+  const [teams, standingsRows, matches] = await Promise.all([getTeams(season), getStandingsRows(season), getMatches(season)])
   const divisions = buildStandings(teams, standingsRows)
   const label = cleanSeasonLabel(row?.label, season)
 
@@ -61,6 +62,7 @@ export default async function StandingsPage({ searchParams }) {
                       <th scope="col" className="text-center"><abbr title="Maps won">MW</abbr></th>
                       <th scope="col" className="text-center"><abbr title="Maps lost">ML</abbr></th>
                       <th scope="col" className="text-center"><abbr title="Map difference">+/-</abbr></th>
+                      <th scope="col" className="hidden text-left sm:table-cell">Form</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -81,6 +83,7 @@ export default async function StandingsPage({ searchParams }) {
                         <td className={`num text-center font-semibold ${team.map_diff > 0 ? 'text-mjolnir' : team.map_diff < 0 ? 'text-banished' : 'text-ink-dim'}`}>
                           {team.map_diff > 0 ? '+' : ''}{team.map_diff}
                         </td>
+                        <td className="hidden sm:table-cell"><Form results={formFor(team.id, matches)} /></td>
                       </tr>
                     ))}
                   </tbody>
