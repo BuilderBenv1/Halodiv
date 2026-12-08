@@ -1,22 +1,15 @@
 import { NextResponse } from 'next/server'
 import { revalidateTag } from 'next/cache'
-import { createClient } from '@supabase/supabase-js'
 import { isAdminRequest } from '../../../../lib/admin-auth'
 import { CONTENT_SLOTS, cleanContentValue } from '../../../../lib/content-slots'
 import { DATA_TAG } from '../../../../lib/queries'
+import { serviceClient } from '../../../../lib/service-db'
 
 export const dynamic = 'force-dynamic'
 
 // Writes use the service-role key, which stays on the server. The table is
 // read-only to everyone else, so page text can only be changed through here
 // by a signed-in admin.
-function serviceClient() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY
-  if (!url || !key) return null
-  return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } })
-}
-
 const NOT_SET_UP = 'Text editing is not switched on yet: the site_content table or the SUPABASE_SERVICE_ROLE_KEY setting is missing.'
 
 export async function GET() {
