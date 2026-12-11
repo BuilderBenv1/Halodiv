@@ -209,18 +209,84 @@ function parseMatchesPage(html) {
   }
 
   // Work out the two rosters from who won which game, then fill in each game's losers
-  if (games.length > 0) {
-    const teamA = games[0].winningGamertags
-    const teamALower = teamA.map(t => t.toLowerCase())
-    const isTeamA = g => g.winningGamertags.some(gt => teamALower.includes(gt.toLowerCase()))
-    const otherGame = games.find(g => !isTeamA(g))
-    const teamB = otherGame ? otherGame.winningGamertags : []
-    games.forEach(g => {
-      g.losingGamertags = isTeamA(g) ? teamB : teamA
-    })
+  if (games.length === 0) return games
+  const teamA = games[0].winningGamertags
+  const teamALower = teamA.map(t => t.toLowerCase())
+  const isTeamA = g => g.winningGamertags.some(gt => teamALower.includes(gt.toLowerCase()))
+  const otherGame = games.find(g => !isTeamA(g))
+  const teamB = otherGame ? otherGame.winningGamertags : []
+  games.forEach(g => {
+    g.losingGamertags = isTeamA(g) ? teamB : teamA
+  })
+
+  return mergeRestartedGames(games, isTeamA, teamA, teamB)
+}
+
+// The score a mode is played to, where that is known. null means the game
+// can end at different scores, so one result cannot be judged complete.
+function winTarget(variant, map) {
+  const v = String(variant || '').toLowerCase()
+  if (v.includes('slayer')) return 50
+  if (v.includes('strongholds')) return 250
+  if (v.includes('oddball')) return 2
+  const captures = v.match(/(\d+)\s*captures/)
+  if (captures) return parseInt(captures[1])
+  if (v.includes('ctf') || v.includes('capture the flag')) return String(map || '').toLowerCase() === 'aquarius' ? 5 : 3
+  return null
+}
+
+// A map that was restarted shows up on Leaf as two (or more) games in a row
+// on the same map and mode. They are one game of the series, so count them
+// once:
+//   - if one of them was played to the finish, the last finished one is the
+//     result (the map was replayed from the start);
+//   - otherwise they are parts of one game that carried the score over, so
+//     the scores are added together.
+function mergeRestartedGames(games, isTeamA, teamA, teamB) {
+  const merged = []
+  let run = []
+
+  const flush = () => {
+    if (run.length === 0) return
+    if (run.length === 1) { merged.push(run[0]); run = []; return }
+
+    const target = winTarget(run[0].variant, run[0].map)
+    const finished = target === null ? [] : run.filter(g => g.winnerScore >= target)
+    if (finished.length > 0) {
+      merged.push(finished[finished.length - 1])
+    } else {
+      let a = 0
+      let b = 0
+      for (const g of run) {
+        const aWon = isTeamA(g)
+        a += aWon ? g.winnerScore : g.loserScore
+        b += aWon ? g.loserScore : g.winnerScore
+      }
+      const last = run[run.length - 1]
+      // Level on the combined score: the part played last decides it.
+      const aWins = a === b ? isTeamA(last) : a > b
+      merged.push({
+        ...last,
+        winnerScore: Math.max(a, b),
+        loserScore: Math.min(a, b),
+        winningGamertags: aWins ? teamA : teamB,
+        losingGamertags: aWins ? teamB : teamA,
+      })
+    }
+    console.warn(`[leaf] counted ${run.length} games of ${run[0].variant} on ${run[0].map} as one restarted game`)
+    run = []
   }
 
-  return games
+  for (const game of games) {
+    const previous = run[run.length - 1]
+    const sameMapAndMode = previous &&
+      previous.map.toLowerCase() === game.map.toLowerCase() &&
+      previous.variant.toLowerCase() === game.variant.toLowerCase()
+    if (!sameMapAndMode) flush()
+    run.push(game)
+  }
+  flush()
+  return merged
 }
 
 function mergeSplitGames(games) {
