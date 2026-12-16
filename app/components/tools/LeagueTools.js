@@ -1318,6 +1318,24 @@ function LeafStatsUpload({ teams, onSuccess, showDivisionSelect = true, availabl
         }
       }
 
+      // Leaf could not tell us who the losing team was (a sweep, with no game
+      // pages to read). Suggest the opponent from this week's fixture instead
+      // of leaving it blank; the captain still has to confirm it.
+      let opponentFromFixture = false
+      if (matchedTeam0 && !matchedTeam1 && data.team1Gamertags.length === 0) {
+        const { data: weekFixtures } = await supabase
+          .from('fixtures')
+          .select('team1_id, team2_id')
+          .eq('season', season)
+          .eq('week', week)
+          .or(`team1_id.eq.${matchedTeam0.id},team2_id.eq.${matchedTeam0.id}`)
+        if (weekFixtures && weekFixtures.length === 1) {
+          const otherId = weekFixtures[0].team1_id === matchedTeam0.id ? weekFixtures[0].team2_id : weekFixtures[0].team1_id
+          matchedTeam1 = teams.find(t => t.id === otherId) || null
+          opponentFromFixture = !!matchedTeam1
+        }
+      }
+
       // Auto-detect division if both teams matched and in same division
       if (matchedTeam0 && matchedTeam1 && matchedTeam0.division === matchedTeam1.division) {
         setDetectedDivision(matchedTeam0.division)
@@ -1328,6 +1346,7 @@ function LeafStatsUpload({ teams, onSuccess, showDivisionSelect = true, availabl
         ...data,
         matchedTeam0,
         matchedTeam1,
+        opponentFromFixture,
       })
     } catch (err) {
       setError(err.message)
@@ -1601,6 +1620,21 @@ function LeafStatsUpload({ teams, onSuccess, showDivisionSelect = true, availabl
                 Leaf is not sharing per-player stats for this scrim, so only the map results will be recorded. Please check both teams below are correct before uploading.
               </div>
             )}
+            {preview.statsPartial && (
+              <div className="text-xs bg-yellow-500/10 border border-yellow-500/30 text-yellow-300 rounded p-2">
+                Leaf is sharing kills, deaths and assists for this scrim but not damage or accuracy, so those will be blank for these games.
+              </div>
+            )}
+            {preview.opponentFromFixture && (
+              <div className="text-xs bg-yellow-500/10 border border-yellow-500/30 text-yellow-300 rounded p-2">
+                Leaf does not show who the losing team was, so Team B has been filled in from the Week {week} fixture. Check it is right, and change it if this was a different opponent.
+              </div>
+            )}
+            {!preview.matchedTeam1 && preview.team1Gamertags?.length === 0 && (
+              <div className="text-xs bg-yellow-500/10 border border-yellow-500/30 text-yellow-300 rounded p-2">
+                Leaf does not show who the losing team was. Pick Team B yourself below.
+              </div>
+            )}
 
             {/* Team A */}
             <div className="bg-white/5 rounded p-3 space-y-2">
@@ -1649,7 +1683,7 @@ function LeafStatsUpload({ teams, onSuccess, showDivisionSelect = true, availabl
                   value={preview.matchedTeam1?.id || ''}
                   onChange={(e) => {
                     const team = teams.find(t => t.id === e.target.value)
-                    setPreview({...preview, matchedTeam1: team || null})
+                    setPreview({...preview, matchedTeam1: team || null, opponentFromFixture: false})
                     if (team && !division) {
                       setDetectedDivision(team.division)
                     }

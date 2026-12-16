@@ -70,9 +70,14 @@ export async function POST(request) {
     // which lists map, mode, score and the winning team's gamertags for every game.
     // Per-player stats are not available in this mode.
     let statsUnavailable = false
+    let statsPartial = false
     let mergedGames
     if (blockedCsvCount > 0 || allGames.length === 0) {
-      const fallbackGames = parseMatchesPage(html)
+      // The game pages list both rosters with kills, deaths and assists. Read
+      // them where Leaf serves them; a page that comes back as the bot check
+      // is left alone.
+      const gamePages = await fetchGamePages(gameIds)
+      const fallbackGames = parseMatchesPage(html, gamePages)
       if (fallbackGames.length === 0) {
         if (blockedCsvCount > 0) {
           console.error(`[leaf] scrim ${scrimId}: ${blockedCsvCount}/${gameIds.length} game CSVs blocked by bot challenge and matches page could not be parsed`)
@@ -80,8 +85,10 @@ export async function POST(request) {
         }
         return NextResponse.json({ error: 'Failed to parse any game data' }, { status: 500 })
       }
-      console.warn(`[leaf] scrim ${scrimId}: ${blockedCsvCount}/${gameIds.length} game CSVs blocked by bot challenge - using matches page (no player stats)`)
-      statsUnavailable = true
+      const withPlayers = fallbackGames.filter(g => g.players.length > 0).length
+      console.warn(`[leaf] scrim ${scrimId}: ${blockedCsvCount}/${gameIds.length} game CSVs blocked by bot challenge - using matches page; game pages readable for ${withPlayers}/${fallbackGames.length} games`)
+      statsPartial = withPlayers === fallbackGames.length
+      statsUnavailable = !statsPartial
       mergedGames = fallbackGames
     } else {
       // Merge split games (same map + variant where kills don't add up correctly)
@@ -142,6 +149,7 @@ export async function POST(request) {
       team0Wins,
       team1Wins,
       statsUnavailable,
+      statsPartial,
     })
     
   } catch (error) {
@@ -170,7 +178,7 @@ function decodeEntities(str) {
 
 // Build game results from the scrim matches page: one card per game with
 // map, mode, final score and the winning team's gamertags (emblem tooltips).
-function parseMatchesPage(html) {
+function parseMatchesPage(html, gamePages = new Map()) {
   const chunks = html.split(/<article\b/).slice(1)
   const games = []
 
@@ -194,6 +202,17 @@ function parseMatchesPage(html) {
     // A level score or no listed winners means we cannot tell who won - skip rather than guess
     if (a === b || winners.length === 0) continue
 
+    // Both rosters and K/D/A, when the game page could be read. The winning
+    // side is the roster that contains the winners shown on the card.
+    const page = gamePages.get(link[1])
+    const winnersLower = winners.map(w => w.toLowerCase())
+    const winningSide = page ? page.findIndex(team => team.players.some(p => winnersLower.includes(p.gamertag.toLowerCase()))) : -1
+    const losingSide = winningSide === -1 ? -1 : page.findIndex((team, i) => i !== winningSide)
+    const players = winningSide === -1 || losingSide === -1 ? [] : [
+      ...page[winningSide].players.map(p => ({ ...p, won: true, teamScore: Math.max(a, b) })),
+      ...page[losingSide].players.map(p => ({ ...p, won: false, teamScore: Math.min(a, b) })),
+    ]
+
     games.push({
       matchId: link[1],
       map: decodeEntities(link[2]).replace(' - Ranked', ''),
@@ -202,9 +221,10 @@ function parseMatchesPage(html) {
       duration: null,
       winnerScore: Math.max(a, b),
       loserScore: Math.min(a, b),
-      winningGamertags: winners,
+      winningGamertags: players.length ? page[winningSide].players.map(p => p.gamertag) : winners,
       losingGamertags: [],
-      players: [],
+      knownLosers: players.length ? page[losingSide].players.map(p => p.gamertag) : [],
+      players,
     })
   }
 
@@ -214,12 +234,73 @@ function parseMatchesPage(html) {
   const teamALower = teamA.map(t => t.toLowerCase())
   const isTeamA = g => g.winningGamertags.some(gt => teamALower.includes(gt.toLowerCase()))
   const otherGame = games.find(g => !isTeamA(g))
-  const teamB = otherGame ? otherGame.winningGamertags : []
+  // In a sweep the other team never appears as a winner, so their roster can
+  // only come from a game page. Without one it stays empty and the captain
+  // picks the opponent.
+  const teamB = otherGame ? otherGame.winningGamertags : (games.find(g => g.knownLosers.length)?.knownLosers || [])
   games.forEach(g => {
     g.losingGamertags = isTeamA(g) ? teamB : teamA
+    delete g.knownLosers
   })
 
   return mergeRestartedGames(games, isTeamA, teamA, teamB)
+}
+
+// Reads each game's page on Leaf. Returns a Map of game id -> the two teams
+// on it. A game whose page is missing, unreadable or replaced by the bot
+// check is simply left out; nothing here tries to get past that check.
+async function fetchGamePages(gameIds) {
+  const pages = new Map()
+  await Promise.all(gameIds.map(async (gameId) => {
+    try {
+      const response = await fetch(`https://leafapp.co/game/${gameId}`)
+      if (!response.ok) return
+      const html = await response.text()
+      if (isBotChallenge(html)) return
+      const teams = parseGamePage(html)
+      if (teams.length === 2) pages.set(gameId, teams)
+    } catch (err) {
+      console.error(`[leaf] game page ${gameId}: ${err.message}`)
+    }
+  }))
+  return pages
+}
+
+// A game page has one panel per team, each with a table:
+// Gamertag, K, D, A, KD, KDA, Accuracy, Score, Rank.
+// Damage and shot counts are not on the page (only in the CSV export).
+function parseGamePage(html) {
+  const teams = []
+  for (const chunk of html.split(/<article\b[^>]*class="[^"]*\bpanel\b[^"]*"[^>]*>/).slice(1)) {
+    // Player rows contain their own <article> elements, so cut at the end of
+    // the table, not at the first closing </article>.
+    if (!/<table\b/.test(chunk)) continue
+    const panel = chunk.split('</table>')[0]
+    const heading = panel.match(/class="panel-heading"[^>]*>([\s\S]*?)<\/p>/)
+    const name = heading ? decodeEntities(heading[1].replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')) : ''
+    const body = (panel.match(/<tbody[^>]*>([\s\S]*?)<\/tbody>/) || [])[1] || ''
+    const players = []
+    for (const row of body.split(/<tr\b[^>]*>/).slice(1)) {
+      const tag = row.match(/href="https:\/\/leafapp\.co\/player\/[^"]*"[^>]*>\s*([^<]+?)\s*<\/a>/)
+      if (!tag) continue
+      const cells = row.split(/<td\b[^>]*>/).slice(1).map(cell =>
+        cell.split('</td>')[0].replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim())
+      // cells[0] is the gamertag cell; the numbers follow it in column order.
+      const number = (i) => parseInt(String(cells[i] || '').replace(/,/g, '')) || 0
+      players.push({
+        gamertag: decodeEntities(tag[1]),
+        kills: number(1),
+        deaths: number(2),
+        assists: number(3),
+        damage: 0,
+        damageTaken: 0,
+        shotsFired: 0,
+        shotsLanded: 0,
+      })
+    }
+    if (players.length) teams.push({ name, players })
+  }
+  return teams
 }
 
 // The score a mode is played to, where that is known. null means the game
