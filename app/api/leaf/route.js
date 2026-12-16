@@ -2,8 +2,20 @@ import { NextResponse } from 'next/server'
 
 export async function POST(request) {
   try {
-    const { scrimUrl } = await request.json()
-    
+    const { scrimUrl, gameIds: wantedGames } = await request.json()
+
+    // Stat lines for games already in the league (used to fill in series that
+    // were recorded while Leaf's stats were unreadable). Reads game pages only.
+    if (Array.isArray(wantedGames)) {
+      const ids = [...new Set(wantedGames)].filter(id => /^[a-f0-9-]{36}$/.test(String(id))).slice(0, 40)
+      const pages = await fetchGamePages(ids)
+      return NextResponse.json({ games: ids.map(id => ({ gameId: id, teams: pages.get(id) || null })) })
+    }
+
+    if (typeof scrimUrl !== 'string') {
+      return NextResponse.json({ error: 'Invalid scrim URL' }, { status: 400 })
+    }
+
     // Extract scrim ID from URL
     // Supports: https://leafapp.co/scrims/8440 or https://leafapp.co/scrims/8440/matches
     const scrimMatch = scrimUrl.match(/leafapp\.co\/scrims\/(\d+)/)
