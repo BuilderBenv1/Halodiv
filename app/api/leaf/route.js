@@ -298,7 +298,9 @@ function parseGamePage(html) {
         shotsLanded: 0,
       })
     }
-    if (players.length) teams.push({ name, players })
+    // Some pages have a third, untitled-team panel headed "Players" that
+    // repeats a player under an old gamertag. Only the two team panels count.
+    if (players.length && name.toLowerCase() !== 'players') teams.push({ name, players })
   }
   return teams
 }
