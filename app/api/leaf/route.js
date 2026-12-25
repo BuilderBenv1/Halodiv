@@ -154,7 +154,8 @@ function decodeEntities(str) {
 }
 
 // Strip a table row down to its bare values in column order. Cell boundaries
-// are not reliable, so nothing here indexes into <td> elements.
+// are not reliable, so nothing here indexes into <td> elements. The gamertag
+// link is dropped, so the first token is the first numeric column.
 function rowTokens(row) {
   return row
     .replace(/<!--[\s\S]*?-->/g, ' ')
@@ -170,13 +171,21 @@ const number = str => parseInt(String(str || '').replace(/[,\s]/g, '')) || 0
 
 export async function POST(request) {
   try {
-    const { scrimUrl, gameIds: wantedGames } = await request.json()
+    const { scrimUrl, scrimId: wantedScrim, gameIds: wantedGames } = await request.json()
 
     // Stat lines for games already in the league, used to backfill series that
     // were recorded while Leaf's stats were unreadable. Reads game pages only.
+    // A scrim id is optional; without it there are no series totals, so damage
+    // stays at zero.
     if (Array.isArray(wantedGames)) {
       const ids = [...new Set(wantedGames)].filter(id => /^[a-f0-9-]{36}$/.test(String(id))).slice(0, 40)
       const { pages } = await fetchGamePages(ids)
+
+      if (wantedScrim && /^\d+$/.test(String(wantedScrim))) {
+        const totals = await leafFetch(`/scrims/${wantedScrim}/players`)
+        applySeriesDamage(pages, totals.ok && !totals.challenged ? parseSeriesDamage(totals.text) : {})
+      }
+
       return NextResponse.json({ games: ids.map(id => ({ gameId: id, teams: pages.get(id) || null })) })
     }
 
@@ -217,7 +226,10 @@ export async function POST(request) {
     const totals = await leafFetch(`/scrims/${scrimId}/players`)
     const seriesDamage = totals.ok && !totals.challenged ? parseSeriesDamage(totals.text) : {}
 
-    const { pages: gamePages, failed } = await fetchGamePages(gameIds, seriesDamage)
+    const { pages: gamePages, failed } = await fetchGamePages(gameIds)
+    // Shares are worked out across the whole series, so this cannot happen
+    // page by page.
+    applySeriesDamage(gamePages, seriesDamage)
     const deferStats = failed.length === gameIds.length
 
     const mergedGames = parseMatchesPage(html, gamePages)
@@ -298,6 +310,7 @@ export async function POST(request) {
 
 // Series damage per player from the scrim players tab. Columns:
 // Gamertag, GP, W-L, K, D, A, KD, KDA, Accuracy, Dmg. Dealt, Dmg. Taken, ...
+// The gamertag link is dropped by rowTokens, so damage sits at 8 and taken 9.
 function parseSeriesDamage(html) {
   const out = {}
   const start = html.indexOf('Dmg. Dealt')
@@ -325,6 +338,30 @@ function spreadDamage(players, seriesDamage) {
     const share = p.seriesKills > 0 ? p.kills / p.seriesKills : 0
     p.damage = Math.round(total.damage * share)
     p.damageTaken = Math.round(total.damageTaken * share)
+  }
+}
+
+// Kill share has to be measured over the whole series. A single page only
+// knows that game's kills, so a share worked out there is always 1 and every
+// game would be handed the player's entire series damage.
+function applySeriesDamage(pages, seriesDamage) {
+  if (!seriesDamage || Object.keys(seriesDamage).length === 0) return
+
+  const seriesKills = {}
+  for (const teams of pages.values()) {
+    for (const team of teams) {
+      for (const p of team.players) {
+        const key = p.gamertag.toLowerCase()
+        seriesKills[key] = (seriesKills[key] || 0) + p.kills
+      }
+    }
+  }
+
+  for (const teams of pages.values()) {
+    for (const team of teams) {
+      for (const p of team.players) p.seriesKills = seriesKills[p.gamertag.toLowerCase()] || 0
+      spreadDamage(team.players, seriesDamage)
+    }
   }
 }
 
@@ -386,24 +423,12 @@ function parseGamePage(html) {
   return teams.slice(0, 2)
 }
 
-async function loadGamePage(gameId, seriesDamage) {
+async function loadGamePage(gameId) {
   try {
     const res = await leafFetch(`/game/${gameId}`)
     if (!res.ok || res.challenged) return null
     const teams = parseGamePage(res.text)
     if (teams.length !== 2) return null
-
-    const seriesKills = {}
-    for (const team of teams) {
-      for (const p of team.players) {
-        const key = p.gamertag.toLowerCase()
-        seriesKills[key] = (seriesKills[key] || 0) + p.kills
-      }
-    }
-    for (const team of teams) {
-      for (const p of team.players) p.seriesKills = seriesKills[p.gamertag.toLowerCase()] || p.kills
-      spreadDamage(team.players, seriesDamage)
-    }
     return teams
   } catch (err) {
     console.error(`[leaf] game page ${gameId}: ${err.message}`)
@@ -411,14 +436,14 @@ async function loadGamePage(gameId, seriesDamage) {
   }
 }
 
-async function fetchGamePages(gameIds, seriesDamage = {}) {
+async function fetchGamePages(gameIds) {
   const pages = new Map()
   const failed = []
   const [first, ...rest] = gameIds
 
   // One probe, alone, so the challenge is solved once and the cookie is warm
   // before anything else goes out.
-  const probe = await loadGamePage(first, seriesDamage)
+  const probe = await loadGamePage(first)
   if (probe) pages.set(first, probe)
   else failed.push(first)
 
@@ -427,7 +452,7 @@ async function fetchGamePages(gameIds, seriesDamage = {}) {
     // firing five at a blocked endpoint at once.
     for (const id of rest) {
       await sleep(400 + Math.random() * 400)
-      const page = await loadGamePage(id, seriesDamage)
+      const page = await loadGamePage(id)
       if (page) pages.set(id, page)
       else failed.push(id)
     }
@@ -438,7 +463,7 @@ async function fetchGamePages(gameIds, seriesDamage = {}) {
   const worker = async () => {
     while (cursor < rest.length) {
       const id = rest[cursor++]
-      const page = await loadGamePage(id, seriesDamage)
+      const page = await loadGamePage(id)
       if (page) pages.set(id, page)
       else failed.push(id)
     }
