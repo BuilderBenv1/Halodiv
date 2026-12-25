@@ -1,6 +1,8 @@
 import crypto from 'node:crypto'
 import { NextResponse } from 'next/server'
 
+export const maxDuration = 60
+
 const LEAF = 'https://leafapp.co'
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 
@@ -24,43 +26,64 @@ let anubisCookie = null
 let anubisCookieAt = 0
 const COOKIE_TTL = 4 * 60 * 1000
 
-async function solveAnubis(html, path) {
+async function solveAnubis(html, url, setCookies) {
   const script = html.match(/<script[^>]*id="anubis_challenge"[^>]*>([\s\S]*?)<\/script>/)
   if (!script) return null
 
   let parsed
   try { parsed = JSON.parse(script[1]) } catch { return null }
 
-  const challenge = typeof parsed.challenge === 'string' ? parsed.challenge : parsed.challenge?.challenge
-  const id = parsed.challenge?.id || parsed.id || null
-  if (!challenge) return null
+  // New format: challenge is an object with randomData + id. Old format: a hex string.
+  const data = parsed.challenge && typeof parsed.challenge === 'object' ? parsed.challenge : {}
+  const randomData = data.randomData || (typeof parsed.challenge === 'string' ? parsed.challenge : null)
+  const id = data.id || parsed.id || null
+  if (!randomData) return null
 
-  const difficulty = Number(parsed.rules?.difficulty ?? 4)
-  const slow = parsed.rules?.algorithm === 'slow'
-  const target = '0'.repeat(difficulty)
+  const difficulty = Number(parsed.rules?.difficulty ?? data.difficulty ?? 4)
+  const zeroBytes = Math.floor(difficulty / 2)
+  const oddNibble = difficulty % 2 === 1
   const started = Date.now()
 
+  const prefix = Buffer.from(randomData, 'utf8')
+  const buf = Buffer.alloc(prefix.length + 20)
+
   let nonce = 0
-  let hash = ''
-  while (Date.now() - started < 8000) {
-    hash = slow
-      ? crypto.pbkdf2Sync(challenge + nonce, challenge, 1000, 32, 'sha256').toString('hex')
-      : crypto.createHash('sha256').update(challenge + nonce).digest('hex')
-    if (hash.startsWith(target)) break
+  let digest = null
+
+  for (;;) {
+    const nonceStr = String(nonce)
+    prefix.copy(buf, 0)
+    buf.write(nonceStr, prefix.length, 'utf8')
+    const d = crypto.createHash('sha256').update(buf.subarray(0, prefix.length + nonceStr.length)).digest()
+
+    let ok = true
+    for (let i = 0; i < zeroBytes; i++) {
+      if (d[i] !== 0) { ok = false; break }
+    }
+    if (ok && oddNibble && (d[zeroBytes] >> 4) !== 0) ok = false
+
+    if (ok) { digest = d; break }
     nonce++
+    if ((nonce & 0x7ff) === 0 && Date.now() - started > 45000) return null
   }
-  if (!hash.startsWith(target)) return null
 
-  const url = new URL('/.within.website/x/cmd/anubis/api/pass-challenge', LEAF)
-  url.searchParams.set('response', hash)
-  url.searchParams.set('nonce', String(nonce))
-  url.searchParams.set('redir', path)
-  url.searchParams.set('elapsedTime', String(Date.now() - started))
-  if (id) url.searchParams.set('id', id)
+  // The challenge page's own verification cookie must ride along with the proof
+  const verification = setCookies.map(c => c.split(';')[0]).filter(Boolean).join('; ')
 
-  const res = await fetch(url, {
+  const pass = new URL('/.within.website/x/cmd/anubis/api/pass-challenge', LEAF)
+  pass.searchParams.set('id', id || '')
+  pass.searchParams.set('response', digest.toString('hex'))
+  pass.searchParams.set('nonce', String(nonce))
+  pass.searchParams.set('redir', url)
+  pass.searchParams.set('elapsedTime', String(Date.now() - started))
+
+  const res = await fetch(pass, {
     redirect: 'manual',
-    headers: { 'User-Agent': UA, Accept: '*/*' },
+    headers: {
+      'User-Agent': UA,
+      Accept: '*/*',
+      ...(verification ? { Cookie: verification } : {}),
+    },
   })
   const cookies = res.headers.getSetCookie?.() ?? []
   const cookie = cookies.map(c => c.split(';')[0]).filter(Boolean).join('; ')
@@ -85,8 +108,9 @@ async function leafFetch(path, { tries = 3, solve = true } = {}) {
       cache: 'no-store',
       headers: cookie ? { ...headers, Cookie: cookie } : headers,
     })
+    const setCookies = res.headers.getSetCookie?.() ?? []
     const text = await res.text()
-    return { res, text }
+    return { res, text, setCookies }
   }
 
   let wait = 1500
@@ -94,13 +118,13 @@ async function leafFetch(path, { tries = 3, solve = true } = {}) {
 
   for (let i = 0; i < tries; i++) {
     const fresh = anubisCookie && Date.now() - anubisCookieAt < COOKIE_TTL
-    const { res, text } = await attempt(fresh ? anubisCookie : null)
+    const { res, text, setCookies } = await attempt(fresh ? anubisCookie : null)
 
     if (res.status === 429) { await sleep(wait); wait *= 2; continue }
     if (isBotChallenge(text)) {
       if (solve && !solved) {
         solved = true
-        const cookie = await solveAnubis(text, path)
+        const cookie = await solveAnubis(text, url, setCookies)
         if (cookie) {
           const retried = await attempt(cookie)
           if (!isBotChallenge(retried.text)) {
