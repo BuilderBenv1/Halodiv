@@ -333,6 +333,51 @@ function seriesFormat(team1Maps, team2Maps) {
   return Math.max(team1Maps ?? 0, team2Maps ?? 0) === 4 ? 'Bo7' : 'Bo5'
 }
 
+// Fills in player stats for games that were recorded while Leaf was blocking.
+// Games are keyed by their Leaf id, so this works after the fact from the
+// admin panel as well as straight after a submit.
+async function backfillMatchStats(matchId) {
+  const { data: games } = await supabase
+    .from('games')
+    .select('id, halo_game_id')
+    .eq('match_id', matchId)
+    .not('halo_game_id', 'is', null)
+
+  const ids = (games || []).map(g => g.halo_game_id).filter(id => /^[a-f0-9-]{36}$/.test(id))
+  if (!ids.length) return 0
+
+  const res = await fetch('/api/leaf', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ gameIds: ids }),
+  })
+  if (!res.ok) return 0
+  const data = await res.json()
+
+  let inserted = 0
+  for (const entry of data.games || []) {
+    if (!entry.teams) continue
+    const game = (games || []).find(g => g.halo_game_id === entry.gameId)
+    if (!game) continue
+    const rows = entry.teams.flatMap(team => team.players.map(p => ({
+      game_id: game.id,
+      match_id: matchId,
+      player_gamertag: p.gamertag,
+      kills: p.kills,
+      deaths: p.deaths,
+      assists: p.assists,
+      damage: p.damage || 0,
+      damage_taken: p.damageTaken || 0,
+      shots_fired: p.shotsFired || 0,
+      shots_landed: p.shotsLanded || 0,
+    })))
+    if (!rows.length) continue
+    const { error } = await supabase.from('player_stats').insert(rows)
+    if (!error) inserted += rows.length
+  }
+  return inserted
+}
+
 // Submit Result Form Component
 // Helper function to calculate current week and available weeks
 function getWeekInfo(season = CURRENT_SEASON, seasons = []) {
@@ -637,6 +682,7 @@ function AdminMatchList({ teams, getTeamName, onDataChange, season }) {
   const [loading, setLoading] = useState(true)
   const [editingId, setEditingId] = useState(null)
   const [editMaps, setEditMaps] = useState({ team1: 0, team2: 0 })
+  const [fetchingId, setFetchingId] = useState(null)
 
   const startEdit = (match) => {
     setEditingId(match.id)
@@ -680,6 +726,16 @@ function AdminMatchList({ teams, getTeamName, onDataChange, season }) {
       .eq('id', matchId)
     
     if (!error) {
+      fetchMatches()
+      onDataChange()
+    }
+  }
+
+  const fetchStats = async (matchId) => {
+    setFetchingId(matchId)
+    const filled = await backfillMatchStats(matchId)
+    setFetchingId(null)
+    if (filled > 0) {
       fetchMatches()
       onDataChange()
     }
@@ -729,6 +785,9 @@ function AdminMatchList({ teams, getTeamName, onDataChange, season }) {
                     </>
                   ) : (
                     <>
+                      <button onClick={() => fetchStats(match.id)} disabled={fetchingId === match.id} className="px-3 py-1 bg-white/10 rounded text-sm font-semibold hover:bg-white/20 disabled:opacity-50">
+                        {fetchingId === match.id ? 'Fetching…' : 'Fetch stats'}
+                      </button>
                       <button onClick={() => startEdit(match)} className="px-3 py-1 bg-white/10 rounded text-sm font-semibold hover:bg-white/20">Edit</button>
                       <button onClick={() => deleteMatch(match.id)} className="px-3 py-1 bg-red-500/20 text-red-400 rounded text-sm font-semibold hover:bg-red-500/30">Delete</button>
                     </>
@@ -1322,7 +1381,7 @@ function LeafStatsUpload({ teams, onSuccess, showDivisionSelect = true, availabl
       // pages to read). Suggest the opponent from this week's fixture instead
       // of leaving it blank; the captain still has to confirm it.
       let opponentFromFixture = false
-      if (matchedTeam0 && !matchedTeam1 && data.team1Gamertags.length === 0) {
+      if (matchedTeam0 && !matchedTeam1 && (data.team1Gamertags || []).length === 0) {
         const { data: weekFixtures } = await supabase
           .from('fixtures')
           .select('team1_id, team2_id')
@@ -1488,7 +1547,7 @@ function LeafStatsUpload({ teams, onSuccess, showDivisionSelect = true, availabl
           throw gameError
         }
 
-        const playerStats = game.players.map(p => {
+        const playerStats = (game.players || []).map(p => {
           // Match player to team by gamertag, not by which side they were on in Leaf
           const gtLower = p.gamertag.toLowerCase()
           const team0Players = (preview.matchedTeam0?.players || []).map(pl => pl.toLowerCase())
@@ -1513,10 +1572,10 @@ function LeafStatsUpload({ teams, onSuccess, showDivisionSelect = true, availabl
             kills: p.kills,
             deaths: p.deaths,
             assists: p.assists,
-            damage: p.damage,
-            damage_taken: p.damageTaken,
-            shots_fired: p.shotsFired,
-            shots_landed: p.shotsLanded,
+            damage: p.damage || 0,
+            damage_taken: p.damageTaken || 0,
+            shots_fired: p.shotsFired || 0,
+            shots_landed: p.shotsLanded || 0,
             season,
           }
         })
@@ -1533,10 +1592,24 @@ function LeafStatsUpload({ teams, onSuccess, showDivisionSelect = true, availabl
       }
 
       console.log('Upload complete!')
-      setSuccess(`Uploaded ${preview.games.length} games from Leaf scrim!`)
+      const newMatchId = match.id
+      const deferred = !!preview.deferStats
+      setSuccess(
+        deferred
+          ? `Uploaded ${preview.games.length} games. Player stats are still pending.`
+          : `Uploaded ${preview.games.length} games from Leaf scrim!`
+      )
       setPreview(null)
       setScrimUrl('')
       onSuccess()
+
+      if (deferred) {
+        const filled = await backfillMatchStats(newMatchId)
+        if (filled > 0) {
+          setSuccess(`Uploaded ${preview.games.length} games and filled in stats for ${filled} players.`)
+          onSuccess()
+        }
+      }
     } catch (err) {
       console.error('Upload failed:', err)
       setError('Failed to upload: ' + err.message)
@@ -1549,7 +1622,7 @@ function LeafStatsUpload({ teams, onSuccess, showDivisionSelect = true, availabl
   const teamsForDropdown = effectiveDivision ? teams.filter(t => t.division === effectiveDivision) : teams
 
   return (
-    <div className="bg-gradient-to-b from-green-500/10 to-transparent rounded-xl border border-green-500/20 overflow-hidden">
+    <div className="bg-gradient-to-b from-green-500/10 to-transparent border border-green-500/20 rounded-xl overflow-hidden">
       <div className="p-6 border-b border-green-500/20">
         <h3 className="text-lg font-bold text-green-400">🍃 Import from Leaf Scrim</h3>
         <p className="text-gray-500 text-sm">Paste a Leaf scrim URL to import all games automatically</p>
@@ -1622,7 +1695,17 @@ function LeafStatsUpload({ teams, onSuccess, showDivisionSelect = true, availabl
             )}
             {preview.statsPartial && (
               <div className="text-xs bg-yellow-500/10 border border-yellow-500/30 text-yellow-300 rounded p-2">
-                Leaf is sharing kills, deaths and assists for this scrim but not damage or accuracy, so those will be blank for these games.
+                Leaf is only sharing per-player stats for some of these games. The games it blocked will be recorded as results only.
+              </div>
+            )}
+            {preview.deferStats && (
+              <div className="text-xs bg-yellow-500/10 border border-yellow-500/30 text-yellow-300 rounded p-2">
+                Leaf blocked every game page for this scrim, so only the results can be recorded now. The game IDs are saved — use Fetch stats on the match in the admin panel once Leaf is letting requests through.
+              </div>
+            )}
+            {!preview.statsUnavailable && preview.games.some(g => g.players?.length > 0) && (
+              <div className="text-xs bg-white/5 border border-white/10 text-gray-400 rounded p-2">
+                Kills, deaths, assists and accuracy are exact. Damage per game is estimated from each player&apos;s series total.
               </div>
             )}
             {preview.opponentFromFixture && (
@@ -1630,7 +1713,7 @@ function LeafStatsUpload({ teams, onSuccess, showDivisionSelect = true, availabl
                 Leaf does not show who the losing team was, so Team B has been filled in from the Week {week} fixture. Check it is right, and change it if this was a different opponent.
               </div>
             )}
-            {!preview.matchedTeam1 && preview.team1Gamertags?.length === 0 && (
+            {!preview.matchedTeam1 && (preview.team1Gamertags || []).length === 0 && (
               <div className="text-xs bg-yellow-500/10 border border-yellow-500/30 text-yellow-300 rounded p-2">
                 Leaf does not show who the losing team was. Pick Team B yourself below.
               </div>
@@ -1704,10 +1787,11 @@ function LeafStatsUpload({ teams, onSuccess, showDivisionSelect = true, availabl
                 <div key={i} className="flex justify-between">
                   <span>Game {i + 1}: {g.variant} on {g.map}</span>
                   <span>
-                    <span className={g.teamAWon ? 'text-green-400' : ''}>{g.team0Score}</span>
+                    <span className={g.isTie ? 'text-gray-300' : (g.teamAWon ? 'text-green-400' : '')}>{g.team0Score}</span>
                     <span className="mx-1">-</span>
-                    <span className={!g.teamAWon ? 'text-green-400' : ''}>{g.team1Score}</span>
-                    <span className="ml-2 text-gray-600">({g.teamAWon ? 'A' : 'B'})</span>
+                    <span className={g.isTie ? 'text-gray-300' : (!g.teamAWon ? 'text-green-400' : '')}>{g.team1Score}</span>
+                    <span className="ml-2 text-gray-600">{g.isTie ? 'tie' : (g.teamAWon ? 'A' : 'B')}</span>
+                    {!(g.players?.length) && <span className="ml-2 text-yellow-500/70">result only</span>}
                   </span>
                 </div>
               ))}
