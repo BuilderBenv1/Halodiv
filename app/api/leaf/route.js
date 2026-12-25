@@ -308,22 +308,37 @@ export async function POST(request) {
   }
 }
 
-// Series damage per player from the scrim players tab. Columns:
-// Gamertag, GP, W-L, K, D, A, KD, KDA, Accuracy, Dmg. Dealt, Dmg. Taken, ...
-// The gamertag link is dropped by rowTokens, so damage sits at 8 and taken 9.
+// Series damage per player from the scrim players tab. Columns are found by
+// their header text, not a fixed position, so an extra cell or a wrapped row
+// cannot shift the read.
 function parseSeriesDamage(html) {
   const out = {}
   const start = html.indexOf('Dmg. Dealt')
   if (start === -1) return out
-  const table = html.slice(start)
-  for (const row of table.split(/<tr\b/).slice(1)) {
+
+  const tableStart = html.lastIndexOf('<table', start)
+  const table = tableStart === -1 ? html.slice(start) : html.slice(tableStart)
+  const [head, ...rows] = table.split(/<tr\b/)
+
+  const headers = head.split(/<th\b/).slice(1).map(h =>
+    h.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase())
+  const damageIdx = headers.findIndex(h => h.includes('dmg. dealt'))
+  const takenIdx = headers.findIndex(h => h.includes('dmg. taken'))
+
+  for (const row of rows) {
     const tag = row.match(/href="https:\/\/leafapp\.co\/player\/[^"]*"[^>]*>\s*([^<]+?)\s*<\/a>/)
     if (!tag) continue
-    const tokens = rowTokens(row)
-    out[decodeEntities(tag[1]).toLowerCase()] = {
-      damage: number(tokens[8]),
-      damageTaken: number(tokens[9]),
-    }
+    const cells = row.split(/<td\b/).slice(1).map(c =>
+      c.split('</td>')[0].replace(/<!--[\s\S]*?-->/g, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim())
+
+    // Fall back to counting back from the end: ..., Dmg. Taken, Medals,
+    // Avg Score, Avg Rank.
+    const dIdx = damageIdx === -1 ? cells.length - 5 : damageIdx
+    const tIdx = takenIdx === -1 ? cells.length - 4 : takenIdx
+
+    const key = decodeEntities(tag[1]).toLowerCase()
+    if (out[key]) continue
+    out[key] = { damage: number(cells[dIdx]), damageTaken: number(cells[tIdx]) }
   }
   return out
 }
