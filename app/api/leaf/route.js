@@ -153,12 +153,17 @@ function decodeEntities(str) {
     .trim()
 }
 
-function cellText(cell) {
-  return cell.split('</td>')[0]
-    .replace(/<!--[\s\S]*?-->/g, '')
+// Strip a table row down to its bare values in column order. Cell boundaries
+// are not reliable, so nothing here indexes into <td> elements.
+function rowTokens(row) {
+  return row
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<a\b[^>]*>[\s\S]*?<\/a>/g, ' ')
     .replace(/<[^>]+>/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
+    .split(' ')
+    .filter(Boolean)
 }
 
 const number = str => parseInt(String(str || '').replace(/[,\s]/g, '')) || 0
@@ -301,10 +306,10 @@ function parseSeriesDamage(html) {
   for (const row of table.split(/<tr\b/).slice(1)) {
     const tag = row.match(/href="https:\/\/leafapp\.co\/player\/[^"]*"[^>]*>\s*([^<]+?)\s*<\/a>/)
     if (!tag) continue
-    const cells = row.split(/<td\b/).slice(1).map(cellText)
+    const tokens = rowTokens(row)
     out[decodeEntities(tag[1]).toLowerCase()] = {
-      damage: number(cells[9]),
-      damageTaken: number(cells[10]),
+      damage: number(tokens[8]),
+      damageTaken: number(tokens[9]),
     }
   }
   return out
@@ -356,15 +361,17 @@ function parseGamePage(html) {
     for (const row of body.split(/<tr\b[^>]*>/).slice(1)) {
       const tag = row.match(/href="https:\/\/leafapp\.co\/player\/[^"]*"[^>]*>\s*([^<]+?)\s*<\/a>/)
       if (!tag) continue
-      const cells = row.split(/<td\b/).slice(1).map(cellText)
-      const kills = number(cells[1])
-      const accuracy = parseFloat(cells[6]) || 0
+
+      // Values in column order: K, D, A, KD, KDA, Accuracy, Score, Rank
+      const tokens = rowTokens(row)
+      const kills = number(tokens[0])
+      const accuracy = parseFloat(tokens[5]) || 0
 
       players.push({
         gamertag: decodeEntities(tag[1]),
         kills,
-        deaths: number(cells[2]),
-        assists: number(cells[3]),
+        deaths: number(tokens[1]),
+        assists: number(tokens[2]),
         // accuracy is a generated column from these two; kills <= landed <=
         // fired holds, and the ratio reproduces Leaf's figure exactly.
         shotsLanded: kills,
@@ -455,6 +462,9 @@ function parseMatchesPage(html, gamePages = new Map()) {
     if (!link || !score) continue
 
     const variantMatch = card.match(/class="subtitle"[^>]*>\s*([^<]+?)\s*</)
+    const durationMatch = card.match(/(\d+)\s*min,\s*(\d+)\s*secs/)
+    const duration = durationMatch ? `${durationMatch[1]}:${durationMatch[2].padStart(2, '0')}` : null
+
     const winners = []
     const tipRegex = /data-tooltip="([^"]*)"/g
     let tip
@@ -505,7 +515,7 @@ function parseMatchesPage(html, gamePages = new Map()) {
       map: decodeEntities(link[2]).replace(' - Ranked', ''),
       variant: variantMatch ? decodeEntities(variantMatch[1]) : 'Unknown',
       date: null,
-      duration: null,
+      duration,
       winnerScore,
       loserScore,
       isTie,
