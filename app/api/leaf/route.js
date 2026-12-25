@@ -203,7 +203,9 @@ export async function POST(request) {
       if (!gameIds.includes(match[1])) gameIds.push(match[1])
     }
     if (gameIds.length === 0) {
-      return NextResponse.json({ error: 'No games found in scrim' }, { status: 400 })
+      return NextResponse.json({
+        error: `No games found in scrim (html ${html.length} bytes)`,
+      }, { status: 400 })
     }
 
     // Series totals carry the damage figures; the game pages do not.
@@ -215,7 +217,9 @@ export async function POST(request) {
 
     const mergedGames = parseMatchesPage(html, gamePages)
     if (mergedGames.length === 0) {
-      return NextResponse.json({ error: 'Failed to parse any game data' }, { status: 500 })
+      return NextResponse.json({
+        error: `Failed to parse any game data (${gameIds.length} ids, html ${html.length} bytes)`,
+      }, { status: 500 })
     }
 
     const withPlayers = mergedGames.filter(g => g.players.length > 0).length
@@ -228,12 +232,15 @@ export async function POST(request) {
     const validGames = mergedGames.filter(g => {
       const totalKills = g.players.reduce((sum, p) => sum + p.kills, 0)
       const hasActivity = totalKills > 0 || g.winnerScore > 0 || g.loserScore > 0
-      const hasResult = g.isTie || (g.winningGamertags && g.winningGamertags.length > 0)
+      const hasResult = g.isTie || (g.winningGamertags && g.winningGamertags.length > 0) || g.winnerScore > 0
       return hasActivity && hasResult
     })
 
     if (validGames.length === 0) {
-      return NextResponse.json({ error: 'No valid games found after filtering' }, { status: 400 })
+      return NextResponse.json({
+        error: `No valid games found after filtering (${gameIds.length} ids, ${mergedGames.length} parsed, ${withPlayers} with stats, html ${html.length} bytes)`,
+        debug: mergedGames.map(g => ({ map: g.map, variant: g.variant, a: g.winnerScore, b: g.loserScore, w: g.winningGamertags?.length ?? 0, p: g.players.length })),
+      }, { status: 400 })
     }
 
     // Identify the two rosters from a game that has a clear winner. A tie has
@@ -452,9 +459,8 @@ function parseMatchesPage(html, gamePages = new Map()) {
     const cardB = parseInt(score[2]) || 0
     const isTie = cardA === cardB
 
-    // A level score has no listed winners, so both rosters have to come from
-    // the game page. Without one there is no way to tell who played.
-    if (!isTie && winners.length === 0) continue
+    // Keep the card even without winners. The filter decides afterwards, and a
+    // kept game with an empty roster still lets the captain pick the teams.
     if (isTie && !page) continue
 
     let players = []
@@ -477,14 +483,26 @@ function parseMatchesPage(html, gamePages = new Map()) {
         const winnersLower = winners.map(w => w.toLowerCase())
         const winningSide = page.findIndex(team => team.players.some(p => winnersLower.includes(p.gamertag.toLowerCase())))
         const losingSide = winningSide === -1 ? -1 : page.findIndex((team, i) => i !== winningSide)
-        if (winningSide === -1 || losingSide === -1) continue
 
-        winningGamertags = page[winningSide].players.map(p => p.gamertag)
-        losingGamertags = page[losingSide].players.map(p => p.gamertag)
-        players = [
-          ...page[winningSide].players.map(p => ({ ...p, won: true, teamScore: page[winningSide].score })),
-          ...page[losingSide].players.map(p => ({ ...p, won: false, teamScore: page[losingSide].score })),
-        ]
+        if (winningSide !== -1 && losingSide !== -1) {
+          winningGamertags = page[winningSide].players.map(p => p.gamertag)
+          losingGamertags = page[losingSide].players.map(p => p.gamertag)
+          players = [
+            ...page[winningSide].players.map(p => ({ ...p, won: true, teamScore: page[winningSide].score })),
+            ...page[losingSide].players.map(p => ({ ...p, won: false, teamScore: page[losingSide].score })),
+          ]
+        } else {
+          // Winners listed but not on either roster: fall back to the page's
+          // own scoreline rather than dropping the game.
+          const winnerSide = page[0].score >= page[1].score ? 0 : 1
+          const loserSide = winnerSide === 0 ? 1 : 0
+          winningGamertags = page[winnerSide].players.map(p => p.gamertag)
+          losingGamertags = page[loserSide].players.map(p => p.gamertag)
+          players = [
+            ...page[winnerSide].players.map(p => ({ ...p, won: true, teamScore: page[winnerSide].score })),
+            ...page[loserSide].players.map(p => ({ ...p, won: false, teamScore: page[loserSide].score })),
+          ]
+        }
       }
     } else {
       winnerScore = Math.max(cardA, cardB)
@@ -514,8 +532,8 @@ function parseMatchesPage(html, gamePages = new Map()) {
   // roster can only come from a game page; without one it stays empty and the
   // captain picks the opponent.
   const decisive = games.filter(g => !g.isTie)
-  const first = decisive[0] || games[0]
-  const teamA = first.winningGamertags
+  const first = decisive.find(g => g.winningGamertags.length) || games[0]
+  const teamA = first.winningGamertags || []
   const teamALower = teamA.map(t => t.toLowerCase())
 
   const rostersOf = g => [
