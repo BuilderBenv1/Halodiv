@@ -231,7 +231,7 @@ export async function POST(request) {
     // Filter out void games (0-0, very short games, orphan crashed games)
     const validGames = mergedGames.filter(g => {
       const totalKills = g.players.reduce((sum, p) => sum + p.kills, 0)
-      const hasActivity = totalKills > 0 || g.winnerScore > 0 || g.loserScore > 0
+      const hasActivity = totalKills > 0 || g.winnerScore > 0 || g.loserScore > 0 || g.players.length > 0
       const hasResult = g.isTie || (g.winningGamertags && g.winningGamertags.length > 0) || g.winnerScore > 0
       return hasActivity && hasResult
     })
@@ -239,7 +239,7 @@ export async function POST(request) {
     if (validGames.length === 0) {
       return NextResponse.json({
         error: `No valid games found after filtering (${gameIds.length} ids, ${mergedGames.length} parsed, ${withPlayers} with stats, html ${html.length} bytes)`,
-        debug: mergedGames.map(g => ({ map: g.map, variant: g.variant, a: g.winnerScore, b: g.loserScore, w: g.winningGamertags?.length ?? 0, p: g.players.length })),
+        debug: mergedGames.map(g => ({ map: g.map, variant: g.variant, a: g.winnerScore, b: g.loserScore, w: g.winningGamertags?.length ?? 0, p: g.players.length, k: g.players.reduce((s, p) => s + p.kills, 0) })),
       }, { status: 400 })
     }
 
@@ -323,10 +323,20 @@ function spreadDamage(players, seriesDamage) {
   }
 }
 
-// A game page has one panel per team, each headed with the team name and its
-// final score, and a table: Gamertag, K, D, A, KD, KDA, Accuracy, Score, Rank.
-// Damage and shot counts are not on the page.
+// A game page carries the final score for each team in a message block above
+// the panels:
+//   <article class="message ... is-eagle"><strong>Eagle</strong>
+//     <span class="is-pulled-right tag is-eagle">2</span>
+// Each panel then has a table: Gamertag, K, D, A, KD, KDA, Accuracy, Score,
+// Rank. Damage and shot counts are not on the page.
 function parseGamePage(html) {
+  const scores = {}
+  for (const block of html.split(/<article class="message\b/).slice(1)) {
+    const name = block.match(/<strong>([^<]+)<\/strong>/)
+    const value = block.match(/class="[^"]*tag is-[a-z]+"[^>]*>\s*(\d+)\s*</)
+    if (name && value) scores[decodeEntities(name[1]).trim().toLowerCase()] = parseInt(value[1]) || 0
+  }
+
   const teams = []
 
   for (const chunk of html.split(/<article\b[^>]*class="[^"]*\bpanel\b[^"]*"[^>]*>/).slice(1)) {
@@ -338,9 +348,8 @@ function parseGamePage(html) {
       : ''
     if (headingText.toLowerCase() === 'players') continue
 
-    const scoreMatch = headingText.match(/^(.*?)\s+(\d{1,4})$/)
-    const name = scoreMatch ? scoreMatch[1].trim() : headingText
-    const teamScore = scoreMatch ? parseInt(scoreMatch[2]) : 0
+    const name = headingText.trim()
+    const teamScore = scores[name.toLowerCase()] ?? 0
 
     const body = (panel.match(/<tbody[^>]*>([\s\S]*?)<\/tbody>/) || [])[1] || ''
     const players = []
@@ -466,47 +475,29 @@ function parseMatchesPage(html, gamePages = new Map()) {
     let players = []
     let winningGamertags = winners
     let losingGamertags = []
-    let winnerScore
-    let loserScore
+
+    // The card scoreline is authoritative; the page only supplies rosters.
+    const winnerScore = Math.max(cardA, cardB)
+    const loserScore = Math.min(cardA, cardB)
 
     if (page) {
-      // The card score is the truth for the result; the page supplies rosters.
-      const high = Math.max(page[0].score, page[1].score)
-      const low = Math.min(page[0].score, page[1].score)
-      winnerScore = high
-      loserScore = low
-
       if (isTie) {
         players = page.flatMap(team => team.players.map(p => ({ ...p, won: false, teamScore: team.score })))
         winningGamertags = []
       } else {
         const winnersLower = winners.map(w => w.toLowerCase())
-        const winningSide = page.findIndex(team => team.players.some(p => winnersLower.includes(p.gamertag.toLowerCase())))
-        const losingSide = winningSide === -1 ? -1 : page.findIndex((team, i) => i !== winningSide)
+        let winningSide = page.findIndex(team => team.players.some(p => winnersLower.includes(p.gamertag.toLowerCase())))
+        // Tooltips missing or unmatched: fall back to the card scoreline.
+        if (winningSide === -1) winningSide = cardA > cardB ? 0 : 1
+        const losingSide = winningSide === 0 ? 1 : 0
 
-        if (winningSide !== -1 && losingSide !== -1) {
-          winningGamertags = page[winningSide].players.map(p => p.gamertag)
-          losingGamertags = page[losingSide].players.map(p => p.gamertag)
-          players = [
-            ...page[winningSide].players.map(p => ({ ...p, won: true, teamScore: page[winningSide].score })),
-            ...page[losingSide].players.map(p => ({ ...p, won: false, teamScore: page[losingSide].score })),
-          ]
-        } else {
-          // Winners listed but not on either roster: fall back to the page's
-          // own scoreline rather than dropping the game.
-          const winnerSide = page[0].score >= page[1].score ? 0 : 1
-          const loserSide = winnerSide === 0 ? 1 : 0
-          winningGamertags = page[winnerSide].players.map(p => p.gamertag)
-          losingGamertags = page[loserSide].players.map(p => p.gamertag)
-          players = [
-            ...page[winnerSide].players.map(p => ({ ...p, won: true, teamScore: page[winnerSide].score })),
-            ...page[loserSide].players.map(p => ({ ...p, won: false, teamScore: page[loserSide].score })),
-          ]
-        }
+        winningGamertags = page[winningSide].players.map(p => p.gamertag)
+        losingGamertags = page[losingSide].players.map(p => p.gamertag)
+        players = [
+          ...page[winningSide].players.map(p => ({ ...p, won: true, teamScore: page[winningSide].score || winnerScore })),
+          ...page[losingSide].players.map(p => ({ ...p, won: false, teamScore: page[losingSide].score || loserScore })),
+        ]
       }
-    } else {
-      winnerScore = Math.max(cardA, cardB)
-      loserScore = Math.min(cardA, cardB)
     }
 
     games.push({
