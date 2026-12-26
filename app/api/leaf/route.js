@@ -642,6 +642,14 @@ function winTarget(variant, map) {
 //     result (the map was replayed from the start);
 //   - otherwise they are parts of one game that carried the score over, so the
 //     scores are added together.
+// A map that was restarted shows up on Leaf as two or more games in a row on
+// the same map and mode. They are one game of the series, so count them once:
+//   - if one of them was played to the finish, the last finished one is the
+//     result (the map was replayed from the start);
+//   - otherwise they are parts of one game that carried the score over, so the
+//     scores are added together.
+// Either way the stats of every attempt belong to the series and are combined
+// onto the game that survives, which is how Leaf totals them.
 function mergeRestartedGames(games, isTeamA, teamA, teamB) {
   const merged = []
   let run = []
@@ -650,10 +658,48 @@ function mergeRestartedGames(games, isTeamA, teamA, teamB) {
     if (run.length === 0) return
     if (run.length === 1) { merged.push(run[0]); run = []; return }
 
+    const carried = {}
+    const source = {}
+    for (const g of run) {
+      for (const p of g.players || []) {
+        const key = p.gamertag.toLowerCase()
+        if (!carried[key]) {
+          carried[key] = { kills: 0, deaths: 0, assists: 0, shotsFired: 0, shotsLanded: 0, damage: 0, damageTaken: 0 }
+          source[key] = p
+        }
+        const c = carried[key]
+        c.kills += p.kills || 0
+        c.deaths += p.deaths || 0
+        c.assists += p.assists || 0
+        c.shotsFired += p.shotsFired || 0
+        c.shotsLanded += p.shotsLanded || 0
+        c.damage += p.damage || 0
+        c.damageTaken += p.damageTaken || 0
+      }
+    }
+
+    const withCarried = game => {
+      const seen = new Set()
+      for (const p of game.players || []) {
+        const key = p.gamertag.toLowerCase()
+        seen.add(key)
+        const c = carried[key]
+        if (!c) continue
+        Object.assign(p, c)
+      }
+      // A player who only appears in a discarded attempt still belongs to the
+      // game, so add them back with their combined line.
+      for (const [key, c] of Object.entries(carried)) {
+        if (seen.has(key)) continue
+        game.players.push({ ...source[key], ...c })
+      }
+      return game
+    }
+
     const target = winTarget(run[0].variant, run[0].map)
     const finished = target === null ? [] : run.filter(g => g.winnerScore >= target)
     if (finished.length > 0) {
-      merged.push(finished[finished.length - 1])
+      merged.push(withCarried(finished[finished.length - 1]))
     } else {
       let a = 0
       let b = 0
@@ -664,14 +710,14 @@ function mergeRestartedGames(games, isTeamA, teamA, teamB) {
       }
       const last = run[run.length - 1]
       const aWins = a === b ? isTeamA(last) : a > b
-      merged.push({
+      merged.push(withCarried({
         ...last,
         isTie: a === b,
         winnerScore: Math.max(a, b),
         loserScore: Math.min(a, b),
         winningGamertags: aWins ? teamA : teamB,
         losingGamertags: aWins ? teamB : teamA,
-      })
+      }))
     }
     console.warn(`[leaf] counted ${run.length} games of ${run[0].variant} on ${run[0].map} as one restarted game`)
     run = []
