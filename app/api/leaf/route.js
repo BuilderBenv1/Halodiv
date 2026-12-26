@@ -184,13 +184,15 @@ export async function POST(request) {
       let debug = null
       if (wantedScrim && /^\d+$/.test(String(wantedScrim))) {
         const totals = await leafFetch(`/scrims/${wantedScrim}/players`)
-        const seriesDamage = totals.ok && !totals.challenged ? parseSeriesDamage(totals.text) : {}
+        const diag = {}
+        const seriesDamage = totals.ok && !totals.challenged ? parseSeriesDamage(totals.text, diag) : {}
         applySeriesDamage(pages, seriesDamage)
         debug = {
           ok: totals.ok,
           challenged: totals.challenged,
           bytes: totals.text.length,
           players: Object.keys(seriesDamage).length,
+          diag,
         }
       }
 
@@ -319,14 +321,14 @@ export async function POST(request) {
 // Series damage per player from the scrim players tab. Columns are found by
 // their header text, not a fixed position, so a wrapped row or an extra cell
 // cannot shift the read.
-function parseSeriesDamage(html) {
+function parseSeriesDamage(html, diag = {}) {
   const out = {}
   const start = html.indexOf('Dmg. Dealt')
-  if (start === -1) return out
+  if (start === -1) { diag.reason = 'header text not found'; return out }
 
   const tableStart = html.lastIndexOf('<table', start)
   const tableEnd = html.indexOf('</table>', tableStart)
-  if (tableStart === -1 || tableEnd === -1) return out
+  if (tableStart === -1 || tableEnd === -1) { diag.reason = 'table bounds'; return out }
   const table = html.slice(tableStart, tableEnd)
 
   const rows = table.split(/<tr\b/).slice(1)
@@ -336,13 +338,18 @@ function parseSeriesDamage(html) {
 
   const damageIdx = headers.findIndex(h => h.includes('dmg. dealt'))
   const takenIdx = headers.findIndex(h => h.includes('dmg. taken'))
-  if (damageIdx === -1) return out
+  diag.headers = headers
+  diag.damageIdx = damageIdx
+  diag.takenIdx = takenIdx
+  diag.rows = rows.length
+  if (damageIdx === -1) { diag.reason = 'no damage column'; return out }
 
   for (const row of rows) {
     const tag = row.match(/href="https:\/\/leafapp\.co\/player\/[^"]*"[^>]*>\s*([^<]+?)\s*<\/a>/)
     if (!tag) continue
     const cells = row.split(/<td\b/).slice(1).map(c =>
       c.split('</td>')[0].replace(/<!--[\s\S]*?-->/g, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim())
+    if (!diag.sample) diag.sample = cells
 
     const key = decodeEntities(tag[1]).toLowerCase()
     if (out[key]) continue
