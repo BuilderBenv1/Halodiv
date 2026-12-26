@@ -181,12 +181,20 @@ export async function POST(request) {
       const ids = [...new Set(wantedGames)].filter(id => /^[a-f0-9-]{36}$/.test(String(id))).slice(0, 40)
       const { pages } = await fetchGamePages(ids)
 
+      let debug = null
       if (wantedScrim && /^\d+$/.test(String(wantedScrim))) {
         const totals = await leafFetch(`/scrims/${wantedScrim}/players`)
-        applySeriesDamage(pages, totals.ok && !totals.challenged ? parseSeriesDamage(totals.text) : {})
+        const seriesDamage = totals.ok && !totals.challenged ? parseSeriesDamage(totals.text) : {}
+        applySeriesDamage(pages, seriesDamage)
+        debug = {
+          ok: totals.ok,
+          challenged: totals.challenged,
+          bytes: totals.text.length,
+          players: Object.keys(seriesDamage).length,
+        }
       }
 
-      return NextResponse.json({ games: ids.map(id => ({ gameId: id, teams: pages.get(id) || null })) })
+      return NextResponse.json({ games: ids.map(id => ({ gameId: id, teams: pages.get(id) || null })), debug })
     }
 
     if (typeof scrimUrl !== 'string') {
@@ -309,7 +317,7 @@ export async function POST(request) {
 }
 
 // Series damage per player from the scrim players tab. Columns are found by
-// their header text, not a fixed position, so an extra cell or a wrapped row
+// their header text, not a fixed position, so a wrapped row or an extra cell
 // cannot shift the read.
 function parseSeriesDamage(html) {
   const out = {}
@@ -317,13 +325,18 @@ function parseSeriesDamage(html) {
   if (start === -1) return out
 
   const tableStart = html.lastIndexOf('<table', start)
-  const table = tableStart === -1 ? html.slice(start) : html.slice(tableStart)
-  const [head, ...rows] = table.split(/<tr\b/)
+  const tableEnd = html.indexOf('</table>', tableStart)
+  if (tableStart === -1 || tableEnd === -1) return out
+  const table = html.slice(tableStart, tableEnd)
 
-  const headers = head.split(/<th\b/).slice(1).map(h =>
+  const rows = table.split(/<tr\b/).slice(1)
+  const headerRow = rows.shift() || ''
+  const headers = headerRow.split(/<th\b/).slice(1).map(h =>
     h.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase())
+
   const damageIdx = headers.findIndex(h => h.includes('dmg. dealt'))
   const takenIdx = headers.findIndex(h => h.includes('dmg. taken'))
+  if (damageIdx === -1) return out
 
   for (const row of rows) {
     const tag = row.match(/href="https:\/\/leafapp\.co\/player\/[^"]*"[^>]*>\s*([^<]+?)\s*<\/a>/)
@@ -331,14 +344,9 @@ function parseSeriesDamage(html) {
     const cells = row.split(/<td\b/).slice(1).map(c =>
       c.split('</td>')[0].replace(/<!--[\s\S]*?-->/g, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim())
 
-    // Fall back to counting back from the end: ..., Dmg. Taken, Medals,
-    // Avg Score, Avg Rank.
-    const dIdx = damageIdx === -1 ? cells.length - 5 : damageIdx
-    const tIdx = takenIdx === -1 ? cells.length - 4 : takenIdx
-
     const key = decodeEntities(tag[1]).toLowerCase()
     if (out[key]) continue
-    out[key] = { damage: number(cells[dIdx]), damageTaken: number(cells[tIdx]) }
+    out[key] = { damage: number(cells[damageIdx]), damageTaken: number(cells[takenIdx]) }
   }
   return out
 }
