@@ -1,6 +1,8 @@
 import crypto from 'node:crypto'
 import { NextResponse } from 'next/server'
 
+export const maxDuration = 60
+
 const LEAF = 'https://leafapp.co'
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 
@@ -24,43 +26,64 @@ let anubisCookie = null
 let anubisCookieAt = 0
 const COOKIE_TTL = 4 * 60 * 1000
 
-async function solveAnubis(html, path) {
+async function solveAnubis(html, url, setCookies) {
   const script = html.match(/<script[^>]*id="anubis_challenge"[^>]*>([\s\S]*?)<\/script>/)
   if (!script) return null
 
   let parsed
   try { parsed = JSON.parse(script[1]) } catch { return null }
 
-  const challenge = typeof parsed.challenge === 'string' ? parsed.challenge : parsed.challenge?.challenge
-  const id = parsed.challenge?.id || parsed.id || null
-  if (!challenge) return null
+  // New format: challenge is an object with randomData + id. Old format: a hex string.
+  const data = parsed.challenge && typeof parsed.challenge === 'object' ? parsed.challenge : {}
+  const randomData = data.randomData || (typeof parsed.challenge === 'string' ? parsed.challenge : null)
+  const id = data.id || parsed.id || null
+  if (!randomData) return null
 
-  const difficulty = Number(parsed.rules?.difficulty ?? 4)
-  const slow = parsed.rules?.algorithm === 'slow'
-  const target = '0'.repeat(difficulty)
+  const difficulty = Number(parsed.rules?.difficulty ?? data.difficulty ?? 4)
+  const zeroBytes = Math.floor(difficulty / 2)
+  const oddNibble = difficulty % 2 === 1
   const started = Date.now()
 
+  const prefix = Buffer.from(randomData, 'utf8')
+  const buf = Buffer.alloc(prefix.length + 20)
+
   let nonce = 0
-  let hash = ''
-  while (Date.now() - started < 8000) {
-    hash = slow
-      ? crypto.pbkdf2Sync(challenge + nonce, challenge, 1000, 32, 'sha256').toString('hex')
-      : crypto.createHash('sha256').update(challenge + nonce).digest('hex')
-    if (hash.startsWith(target)) break
+  let digest = null
+
+  for (;;) {
+    const nonceStr = String(nonce)
+    prefix.copy(buf, 0)
+    buf.write(nonceStr, prefix.length, 'utf8')
+    const d = crypto.createHash('sha256').update(buf.subarray(0, prefix.length + nonceStr.length)).digest()
+
+    let ok = true
+    for (let i = 0; i < zeroBytes; i++) {
+      if (d[i] !== 0) { ok = false; break }
+    }
+    if (ok && oddNibble && (d[zeroBytes] >> 4) !== 0) ok = false
+
+    if (ok) { digest = d; break }
     nonce++
+    if ((nonce & 0x7ff) === 0 && Date.now() - started > 45000) return null
   }
-  if (!hash.startsWith(target)) return null
 
-  const url = new URL('/.within.website/x/cmd/anubis/api/pass-challenge', LEAF)
-  url.searchParams.set('response', hash)
-  url.searchParams.set('nonce', String(nonce))
-  url.searchParams.set('redir', path)
-  url.searchParams.set('elapsedTime', String(Date.now() - started))
-  if (id) url.searchParams.set('id', id)
+  // The challenge page's own verification cookie must ride along with the proof
+  const verification = setCookies.map(c => c.split(';')[0]).filter(Boolean).join('; ')
 
-  const res = await fetch(url, {
+  const pass = new URL('/.within.website/x/cmd/anubis/api/pass-challenge', LEAF)
+  pass.searchParams.set('id', id || '')
+  pass.searchParams.set('response', digest.toString('hex'))
+  pass.searchParams.set('nonce', String(nonce))
+  pass.searchParams.set('redir', url)
+  pass.searchParams.set('elapsedTime', String(Date.now() - started))
+
+  const res = await fetch(pass, {
     redirect: 'manual',
-    headers: { 'User-Agent': UA, Accept: '*/*' },
+    headers: {
+      'User-Agent': UA,
+      Accept: '*/*',
+      ...(verification ? { Cookie: verification } : {}),
+    },
   })
   const cookies = res.headers.getSetCookie?.() ?? []
   const cookie = cookies.map(c => c.split(';')[0]).filter(Boolean).join('; ')
@@ -85,8 +108,9 @@ async function leafFetch(path, { tries = 3, solve = true } = {}) {
       cache: 'no-store',
       headers: cookie ? { ...headers, Cookie: cookie } : headers,
     })
+    const setCookies = res.headers.getSetCookie?.() ?? []
     const text = await res.text()
-    return { res, text }
+    return { res, text, setCookies }
   }
 
   let wait = 1500
@@ -94,13 +118,13 @@ async function leafFetch(path, { tries = 3, solve = true } = {}) {
 
   for (let i = 0; i < tries; i++) {
     const fresh = anubisCookie && Date.now() - anubisCookieAt < COOKIE_TTL
-    const { res, text } = await attempt(fresh ? anubisCookie : null)
+    const { res, text, setCookies } = await attempt(fresh ? anubisCookie : null)
 
     if (res.status === 429) { await sleep(wait); wait *= 2; continue }
     if (isBotChallenge(text)) {
       if (solve && !solved) {
         solved = true
-        const cookie = await solveAnubis(text, path)
+        const cookie = await solveAnubis(text, url, setCookies)
         if (cookie) {
           const retried = await attempt(cookie)
           if (!isBotChallenge(retried.text)) {
@@ -129,26 +153,50 @@ function decodeEntities(str) {
     .trim()
 }
 
-function cellText(cell) {
-  return cell.split('</td>')[0]
-    .replace(/<!--[\s\S]*?-->/g, '')
+// Strip a table row down to its bare values in column order. Cell boundaries
+// are not reliable, so nothing here indexes into <td> elements. The gamertag
+// link is dropped, so the first token is the first numeric column.
+function rowTokens(row) {
+  return row
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<a\b[^>]*>[\s\S]*?<\/a>/g, ' ')
     .replace(/<[^>]+>/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
+    .split(' ')
+    .filter(Boolean)
 }
 
 const number = str => parseInt(String(str || '').replace(/[,\s]/g, '')) || 0
 
 export async function POST(request) {
   try {
-    const { scrimUrl, gameIds: wantedGames } = await request.json()
+    const { scrimUrl, scrimId: wantedScrim, gameIds: wantedGames } = await request.json()
 
     // Stat lines for games already in the league, used to backfill series that
     // were recorded while Leaf's stats were unreadable. Reads game pages only.
+    // A scrim id is optional; without it there are no series totals, so damage
+    // stays at zero.
     if (Array.isArray(wantedGames)) {
       const ids = [...new Set(wantedGames)].filter(id => /^[a-f0-9-]{36}$/.test(String(id))).slice(0, 40)
       const { pages } = await fetchGamePages(ids)
-      return NextResponse.json({ games: ids.map(id => ({ gameId: id, teams: pages.get(id) || null })) })
+
+      let debug = null
+      if (wantedScrim && /^\d+$/.test(String(wantedScrim))) {
+        const totals = await leafFetch(`/scrims/${wantedScrim}/players`)
+        const diag = {}
+        const seriesDamage = totals.ok && !totals.challenged ? parseSeriesDamage(totals.text, diag) : {}
+        applySeriesDamage(pages, seriesDamage)
+        debug = {
+          ok: totals.ok,
+          challenged: totals.challenged,
+          bytes: totals.text.length,
+          players: Object.keys(seriesDamage).length,
+          diag,
+        }
+      }
+
+      return NextResponse.json({ games: ids.map(id => ({ gameId: id, teams: pages.get(id) || null })), debug })
     }
 
     if (typeof scrimUrl !== 'string') {
@@ -179,19 +227,26 @@ export async function POST(request) {
       if (!gameIds.includes(match[1])) gameIds.push(match[1])
     }
     if (gameIds.length === 0) {
-      return NextResponse.json({ error: 'No games found in scrim' }, { status: 400 })
+      return NextResponse.json({
+        error: `No games found in scrim (html ${html.length} bytes)`,
+      }, { status: 400 })
     }
 
     // Series totals carry the damage figures; the game pages do not.
     const totals = await leafFetch(`/scrims/${scrimId}/players`)
     const seriesDamage = totals.ok && !totals.challenged ? parseSeriesDamage(totals.text) : {}
 
-    const { pages: gamePages, failed } = await fetchGamePages(gameIds, seriesDamage)
+    const { pages: gamePages, failed } = await fetchGamePages(gameIds)
+    // Shares are worked out across the whole series, so this cannot happen
+    // page by page.
+    applySeriesDamage(gamePages, seriesDamage)
     const deferStats = failed.length === gameIds.length
 
     const mergedGames = parseMatchesPage(html, gamePages)
     if (mergedGames.length === 0) {
-      return NextResponse.json({ error: 'Failed to parse any game data' }, { status: 500 })
+      return NextResponse.json({
+        error: `Failed to parse any game data (${gameIds.length} ids, html ${html.length} bytes)`,
+      }, { status: 500 })
     }
 
     const withPlayers = mergedGames.filter(g => g.players.length > 0).length
@@ -203,13 +258,16 @@ export async function POST(request) {
     // Filter out void games (0-0, very short games, orphan crashed games)
     const validGames = mergedGames.filter(g => {
       const totalKills = g.players.reduce((sum, p) => sum + p.kills, 0)
-      const hasActivity = totalKills > 0 || g.winnerScore > 0 || g.loserScore > 0
-      const hasResult = g.isTie || (g.winningGamertags && g.winningGamertags.length > 0)
+      const hasActivity = totalKills > 0 || g.winnerScore > 0 || g.loserScore > 0 || g.players.length > 0
+      const hasResult = g.isTie || (g.winningGamertags && g.winningGamertags.length > 0) || g.winnerScore > 0
       return hasActivity && hasResult
     })
 
     if (validGames.length === 0) {
-      return NextResponse.json({ error: 'No valid games found after filtering' }, { status: 400 })
+      return NextResponse.json({
+        error: `No valid games found after filtering (${gameIds.length} ids, ${mergedGames.length} parsed, ${withPlayers} with stats, html ${html.length} bytes)`,
+        debug: mergedGames.map(g => ({ map: g.map, variant: g.variant, a: g.winnerScore, b: g.loserScore, w: g.winningGamertags?.length ?? 0, p: g.players.length, k: g.players.reduce((s, p) => s + p.kills, 0) })),
+      }, { status: 400 })
     }
 
     // Identify the two rosters from a game that has a clear winner. A tie has
@@ -260,21 +318,49 @@ export async function POST(request) {
   }
 }
 
-// Series damage per player from the scrim players tab. Columns:
-// Gamertag, GP, W-L, K, D, A, KD, KDA, Accuracy, Dmg. Dealt, Dmg. Taken, ...
-function parseSeriesDamage(html) {
+// Series damage per player from the scrim players tab. Columns are found by
+// their header text, not a fixed position, so a wrapped row or an extra cell
+// cannot shift the read.
+function parseSeriesDamage(html, diag = {}) {
   const out = {}
   const start = html.indexOf('Dmg. Dealt')
-  if (start === -1) return out
-  const table = html.slice(start)
-  for (const row of table.split(/<tr\b/).slice(1)) {
+  if (start === -1) { diag.reason = 'header text not found'; return out }
+
+  const tableStart = html.lastIndexOf('<table', start)
+  const tableEnd = html.indexOf('</table>', tableStart)
+  if (tableStart === -1 || tableEnd === -1) { diag.reason = 'table bounds'; return out }
+  const table = html.slice(tableStart, tableEnd)
+
+  const rows = table.split(/<tr\b/).slice(1)
+  const headerRow = rows.shift() || ''
+
+  // Splitting on "<th"/"<td" leaves the rest of the tag in front of the value,
+  // so everything up to and including the first ">" is discarded first.
+  const clean = cell => cell
+    .replace(/^[^>]*>/, ' ')
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+
+  const headers = headerRow.split(/<th\b/).slice(1).map(h => clean(h).toLowerCase())
+  const damageIdx = headers.findIndex(h => h.includes('dmg. dealt'))
+  const takenIdx = headers.findIndex(h => h.includes('dmg. taken'))
+  diag.headers = headers
+  diag.damageIdx = damageIdx
+  diag.takenIdx = takenIdx
+  diag.rows = rows.length
+  if (damageIdx === -1) { diag.reason = 'no damage column'; return out }
+
+  for (const row of rows) {
     const tag = row.match(/href="https:\/\/leafapp\.co\/player\/[^"]*"[^>]*>\s*([^<]+?)\s*<\/a>/)
     if (!tag) continue
-    const cells = row.split(/<td\b/).slice(1).map(cellText)
-    out[decodeEntities(tag[1]).toLowerCase()] = {
-      damage: number(cells[9]),
-      damageTaken: number(cells[10]),
-    }
+    const cells = row.split(/<td\b/).slice(1).map(c => clean(c.split('</td>')[0]))
+    if (!diag.sample) diag.sample = cells
+
+    const key = decodeEntities(tag[1]).toLowerCase()
+    if (out[key]) continue
+    out[key] = { damage: number(cells[damageIdx]), damageTaken: number(cells[takenIdx]) }
   }
   return out
 }
@@ -292,10 +378,44 @@ function spreadDamage(players, seriesDamage) {
   }
 }
 
-// A game page has one panel per team, each headed with the team name and its
-// final score, and a table: Gamertag, K, D, A, KD, KDA, Accuracy, Score, Rank.
-// Damage and shot counts are not on the page.
+// Kill share has to be measured over the whole series. A single page only
+// knows that game's kills, so a share worked out there is always 1 and every
+// game would be handed the player's entire series damage.
+function applySeriesDamage(pages, seriesDamage) {
+  if (!seriesDamage || Object.keys(seriesDamage).length === 0) return
+
+  const seriesKills = {}
+  for (const teams of pages.values()) {
+    for (const team of teams) {
+      for (const p of team.players) {
+        const key = p.gamertag.toLowerCase()
+        seriesKills[key] = (seriesKills[key] || 0) + p.kills
+      }
+    }
+  }
+
+  for (const teams of pages.values()) {
+    for (const team of teams) {
+      for (const p of team.players) p.seriesKills = seriesKills[p.gamertag.toLowerCase()] || 0
+      spreadDamage(team.players, seriesDamage)
+    }
+  }
+}
+
+// A game page carries the final score for each team in a message block above
+// the panels:
+//   <article class="message ... is-eagle"><strong>Eagle</strong>
+//     <span class="is-pulled-right tag is-eagle">2</span>
+// Each panel then has a table: Gamertag, K, D, A, KD, KDA, Accuracy, Score,
+// Rank. Damage and shot counts are not on the page.
 function parseGamePage(html) {
+  const scores = {}
+  for (const block of html.split(/<article class="message\b/).slice(1)) {
+    const name = block.match(/<strong>([^<]+)<\/strong>/)
+    const value = block.match(/class="[^"]*tag is-[a-z]+"[^>]*>\s*(\d+)\s*</)
+    if (name && value) scores[decodeEntities(name[1]).trim().toLowerCase()] = parseInt(value[1]) || 0
+  }
+
   const teams = []
 
   for (const chunk of html.split(/<article\b[^>]*class="[^"]*\bpanel\b[^"]*"[^>]*>/).slice(1)) {
@@ -307,24 +427,25 @@ function parseGamePage(html) {
       : ''
     if (headingText.toLowerCase() === 'players') continue
 
-    const scoreMatch = headingText.match(/^(.*?)\s+(\d{1,4})$/)
-    const name = scoreMatch ? scoreMatch[1].trim() : headingText
-    const teamScore = scoreMatch ? parseInt(scoreMatch[2]) : 0
+    const name = headingText.trim()
+    const teamScore = scores[name.toLowerCase()] ?? 0
 
     const body = (panel.match(/<tbody[^>]*>([\s\S]*?)<\/tbody>/) || [])[1] || ''
     const players = []
     for (const row of body.split(/<tr\b[^>]*>/).slice(1)) {
       const tag = row.match(/href="https:\/\/leafapp\.co\/player\/[^"]*"[^>]*>\s*([^<]+?)\s*<\/a>/)
       if (!tag) continue
-      const cells = row.split(/<td\b/).slice(1).map(cellText)
-      const kills = number(cells[1])
-      const accuracy = parseFloat(cells[6]) || 0
+
+      // Values in column order: K, D, A, KD, KDA, Accuracy, Score, Rank
+      const tokens = rowTokens(row)
+      const kills = number(tokens[0])
+      const accuracy = parseFloat(tokens[5]) || 0
 
       players.push({
         gamertag: decodeEntities(tag[1]),
         kills,
-        deaths: number(cells[2]),
-        assists: number(cells[3]),
+        deaths: number(tokens[1]),
+        assists: number(tokens[2]),
         // accuracy is a generated column from these two; kills <= landed <=
         // fired holds, and the ratio reproduces Leaf's figure exactly.
         shotsLanded: kills,
@@ -339,24 +460,12 @@ function parseGamePage(html) {
   return teams.slice(0, 2)
 }
 
-async function loadGamePage(gameId, seriesDamage) {
+async function loadGamePage(gameId) {
   try {
     const res = await leafFetch(`/game/${gameId}`)
     if (!res.ok || res.challenged) return null
     const teams = parseGamePage(res.text)
     if (teams.length !== 2) return null
-
-    const seriesKills = {}
-    for (const team of teams) {
-      for (const p of team.players) {
-        const key = p.gamertag.toLowerCase()
-        seriesKills[key] = (seriesKills[key] || 0) + p.kills
-      }
-    }
-    for (const team of teams) {
-      for (const p of team.players) p.seriesKills = seriesKills[p.gamertag.toLowerCase()] || p.kills
-      spreadDamage(team.players, seriesDamage)
-    }
     return teams
   } catch (err) {
     console.error(`[leaf] game page ${gameId}: ${err.message}`)
@@ -364,14 +473,14 @@ async function loadGamePage(gameId, seriesDamage) {
   }
 }
 
-async function fetchGamePages(gameIds, seriesDamage = {}) {
+async function fetchGamePages(gameIds) {
   const pages = new Map()
   const failed = []
   const [first, ...rest] = gameIds
 
   // One probe, alone, so the challenge is solved once and the cookie is warm
   // before anything else goes out.
-  const probe = await loadGamePage(first, seriesDamage)
+  const probe = await loadGamePage(first)
   if (probe) pages.set(first, probe)
   else failed.push(first)
 
@@ -380,7 +489,7 @@ async function fetchGamePages(gameIds, seriesDamage = {}) {
     // firing five at a blocked endpoint at once.
     for (const id of rest) {
       await sleep(400 + Math.random() * 400)
-      const page = await loadGamePage(id, seriesDamage)
+      const page = await loadGamePage(id)
       if (page) pages.set(id, page)
       else failed.push(id)
     }
@@ -391,7 +500,7 @@ async function fetchGamePages(gameIds, seriesDamage = {}) {
   const worker = async () => {
     while (cursor < rest.length) {
       const id = rest[cursor++]
-      const page = await loadGamePage(id, seriesDamage)
+      const page = await loadGamePage(id)
       if (page) pages.set(id, page)
       else failed.push(id)
     }
@@ -415,6 +524,9 @@ function parseMatchesPage(html, gamePages = new Map()) {
     if (!link || !score) continue
 
     const variantMatch = card.match(/class="subtitle"[^>]*>\s*([^<]+?)\s*</)
+    const durationMatch = card.match(/(\d+)\s*min,\s*(\d+)\s*secs/)
+    const duration = durationMatch ? `${durationMatch[1]}:${durationMatch[2].padStart(2, '0')}` : null
+
     const winners = []
     const tipRegex = /data-tooltip="([^"]*)"/g
     let tip
@@ -428,43 +540,36 @@ function parseMatchesPage(html, gamePages = new Map()) {
     const cardB = parseInt(score[2]) || 0
     const isTie = cardA === cardB
 
-    // A level score has no listed winners, so both rosters have to come from
-    // the game page. Without one there is no way to tell who played.
-    if (!isTie && winners.length === 0) continue
+    // Keep the card even without winners. The filter decides afterwards, and a
+    // kept game with an empty roster still lets the captain pick the teams.
     if (isTie && !page) continue
 
     let players = []
     let winningGamertags = winners
     let losingGamertags = []
-    let winnerScore
-    let loserScore
+
+    // The card scoreline is authoritative; the page only supplies rosters.
+    const winnerScore = Math.max(cardA, cardB)
+    const loserScore = Math.min(cardA, cardB)
 
     if (page) {
-      // The card score is the truth for the result; the page supplies rosters.
-      const high = Math.max(page[0].score, page[1].score)
-      const low = Math.min(page[0].score, page[1].score)
-      winnerScore = high
-      loserScore = low
-
       if (isTie) {
         players = page.flatMap(team => team.players.map(p => ({ ...p, won: false, teamScore: team.score })))
         winningGamertags = []
       } else {
         const winnersLower = winners.map(w => w.toLowerCase())
-        const winningSide = page.findIndex(team => team.players.some(p => winnersLower.includes(p.gamertag.toLowerCase())))
-        const losingSide = winningSide === -1 ? -1 : page.findIndex((team, i) => i !== winningSide)
-        if (winningSide === -1 || losingSide === -1) continue
+        let winningSide = page.findIndex(team => team.players.some(p => winnersLower.includes(p.gamertag.toLowerCase())))
+        // Tooltips missing or unmatched: fall back to the card scoreline.
+        if (winningSide === -1) winningSide = cardA > cardB ? 0 : 1
+        const losingSide = winningSide === 0 ? 1 : 0
 
         winningGamertags = page[winningSide].players.map(p => p.gamertag)
         losingGamertags = page[losingSide].players.map(p => p.gamertag)
         players = [
-          ...page[winningSide].players.map(p => ({ ...p, won: true, teamScore: page[winningSide].score })),
-          ...page[losingSide].players.map(p => ({ ...p, won: false, teamScore: page[losingSide].score })),
+          ...page[winningSide].players.map(p => ({ ...p, won: true, teamScore: page[winningSide].score || winnerScore })),
+          ...page[losingSide].players.map(p => ({ ...p, won: false, teamScore: page[losingSide].score || loserScore })),
         ]
       }
-    } else {
-      winnerScore = Math.max(cardA, cardB)
-      loserScore = Math.min(cardA, cardB)
     }
 
     games.push({
@@ -472,7 +577,7 @@ function parseMatchesPage(html, gamePages = new Map()) {
       map: decodeEntities(link[2]).replace(' - Ranked', ''),
       variant: variantMatch ? decodeEntities(variantMatch[1]) : 'Unknown',
       date: null,
-      duration: null,
+      duration,
       winnerScore,
       loserScore,
       isTie,
@@ -490,8 +595,8 @@ function parseMatchesPage(html, gamePages = new Map()) {
   // roster can only come from a game page; without one it stays empty and the
   // captain picks the opponent.
   const decisive = games.filter(g => !g.isTie)
-  const first = decisive[0] || games[0]
-  const teamA = first.winningGamertags
+  const first = decisive.find(g => g.winningGamertags.length) || games[0]
+  const teamA = first.winningGamertags || []
   const teamALower = teamA.map(t => t.toLowerCase())
 
   const rostersOf = g => [
