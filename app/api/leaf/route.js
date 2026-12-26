@@ -333,9 +333,17 @@ function parseSeriesDamage(html, diag = {}) {
 
   const rows = table.split(/<tr\b/).slice(1)
   const headerRow = rows.shift() || ''
-  const headers = headerRow.split(/<th\b/).slice(1).map(h =>
-    h.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase())
 
+  // Splitting on "<th"/"<td" leaves the rest of the tag in front of the value,
+  // so everything up to and including the first ">" is discarded first.
+  const clean = cell => cell
+    .replace(/^[^>]*>/, ' ')
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+
+  const headers = headerRow.split(/<th\b/).slice(1).map(h => clean(h).toLowerCase())
   const damageIdx = headers.findIndex(h => h.includes('dmg. dealt'))
   const takenIdx = headers.findIndex(h => h.includes('dmg. taken'))
   diag.headers = headers
@@ -347,8 +355,7 @@ function parseSeriesDamage(html, diag = {}) {
   for (const row of rows) {
     const tag = row.match(/href="https:\/\/leafapp\.co\/player\/[^"]*"[^>]*>\s*([^<]+?)\s*<\/a>/)
     if (!tag) continue
-    const cells = row.split(/<td\b/).slice(1).map(c =>
-      c.split('</td>')[0].replace(/<!--[\s\S]*?-->/g, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim())
+    const cells = row.split(/<td\b/).slice(1).map(c => clean(c.split('</td>')[0]))
     if (!diag.sample) diag.sample = cells
 
     const key = decodeEntities(tag[1]).toLowerCase()
