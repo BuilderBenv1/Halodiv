@@ -36,3 +36,9 @@ next-env.d.ts
 
 .vercel
 .env*
+
+# Leaf backfill scratch
+backfill.sql
+map.txt
+scrims.json
+scrims2.json
