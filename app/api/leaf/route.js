@@ -521,7 +521,7 @@ function parseMatchesPage(html, gamePages = new Map()) {
     const card = chunk.split('</article>')[0]
     const link = card.match(/href="https:\/\/leafapp\.co\/game\/([a-f0-9-]{36})"[^>]*>\s*([^<]+?)\s*<\/a>/)
     const score = card.match(/class="tag[^"]*"[^>]*>\s*(\d+)\s*-\s*(\d+)\s*</)
-    if (!link || !score) continue
+    if (!link) continue
 
     const variantMatch = card.match(/class="subtitle"[^>]*>\s*([^<]+?)\s*</)
     const durationMatch = card.match(/(\d+)\s*min,\s*(\d+)\s*secs/)
@@ -536,8 +536,12 @@ function parseMatchesPage(html, gamePages = new Map()) {
     }
 
     const page = gamePages.get(link[1])
-    const cardA = parseInt(score[1]) || 0
-    const cardB = parseInt(score[2]) || 0
+    // A restarted map can come back with no scoreline on the card, and often no
+    // winners either. The page still carries both, so fall back to it rather
+    // than dropping the game along with its whole stat line.
+    const cardA = score ? parseInt(score[1]) || 0 : (page?.[0]?.score ?? null)
+    const cardB = score ? parseInt(score[2]) || 0 : (page?.[1]?.score ?? null)
+    if (cardA === null || cardB === null) continue
     const isTie = cardA === cardB
 
     // Keep the card even without winners. The filter decides afterwards, and a
@@ -642,12 +646,6 @@ function winTarget(variant, map) {
 //     result (the map was replayed from the start);
 //   - otherwise they are parts of one game that carried the score over, so the
 //     scores are added together.
-// A map that was restarted shows up on Leaf as two or more games in a row on
-// the same map and mode. They are one game of the series, so count them once:
-//   - if one of them was played to the finish, the last finished one is the
-//     result (the map was replayed from the start);
-//   - otherwise they are parts of one game that carried the score over, so the
-//     scores are added together.
 // Either way the stats of every attempt belong to the series and are combined
 // onto the game that survives, which is how Leaf totals them.
 function mergeRestartedGames(games, isTeamA, teamA, teamB) {
@@ -741,7 +739,10 @@ function deduplicatePlayers(players) {
 
   players.forEach(player => {
     if (!player.gamertag) return
-    const statsKey = `${player.kills}-${player.deaths}-${player.assists}`
+    // Damage and shot counts are part of the key so two genuinely different
+    // players are not collapsed just because a merged game gave them the same
+    // kills, deaths and assists.
+    const statsKey = `${player.kills}-${player.deaths}-${player.assists}-${player.damage}-${player.shotsFired}`
     if (seen.has(statsKey)) {
       const existing = seen.get(statsKey)
       if (existing.gamertag.toLowerCase() !== player.gamertag.toLowerCase()) return
