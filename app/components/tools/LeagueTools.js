@@ -253,12 +253,12 @@ function ContactForm() {
   const handleSubmit = async (e) => {
     e.preventDefault()
     setSending(true)
-    
+
     // Create mailto link with form data
     const subject = encodeURIComponent(`[HDC ${formData.subject}] from ${formData.name}`)
     const body = encodeURIComponent(`Name: ${formData.name}\nEmail: ${formData.email}\nSubject: ${formData.subject}\n\nMessage:\n${formData.message}`)
     window.location.href = `mailto:${SITE.email}?subject=${subject}&body=${body}`
-    
+
     setSending(false)
     setSent(true)
     setTimeout(() => setSent(false), 3000)
@@ -417,7 +417,7 @@ function getWeekInfo(season = CURRENT_SEASON, seasons = []) {
 
 function SubmitResultForm({ teams, onSubmitSuccess, season, seasons }) {
   const weekInfo = getWeekInfo(season, seasons)
-  
+
   return (
     <div className="max-w-xl mx-auto">
       <div className="bg-gradient-to-b from-white/5 to-transparent rounded-xl border border-white/10 overflow-hidden mb-6">
@@ -462,7 +462,7 @@ function AdminPanel({ isAdmin, setIsAdmin, pendingSubmissions, teams, getTeamNam
       .select('*')
       .eq('status', 'disputed')
       .order('created_at', { ascending: false })
-    
+
     if (data) setDisputedSubmissions(data)
   }
 
@@ -494,7 +494,7 @@ function AdminPanel({ isAdmin, setIsAdmin, pendingSubmissions, teams, getTeamNam
   const approveSubmission = async (submission) => {
     const sortedIds = [submission.team1_id, submission.team2_id].sort()
     const isTeam1First = submission.team1_id === sortedIds[0]
-    
+
     const { error } = await supabase.from('matches').insert({
       division: submission.division,
       week: submission.week,
@@ -511,7 +511,7 @@ function AdminPanel({ isAdmin, setIsAdmin, pendingSubmissions, teams, getTeamNam
         .from('match_submissions')
         .update({ status: 'resolved' })
         .eq('match_key', submission.match_key)
-      
+
       onDataChange()
       fetchDisputed()
     }
@@ -522,7 +522,7 @@ function AdminPanel({ isAdmin, setIsAdmin, pendingSubmissions, teams, getTeamNam
       .from('match_submissions')
       .delete()
       .eq('id', submission.id)
-    
+
     onDataChange()
     fetchDisputed()
   }
@@ -567,7 +567,7 @@ function AdminPanel({ isAdmin, setIsAdmin, pendingSubmissions, teams, getTeamNam
     <div className="space-y-8">
       <div className="flex justify-between items-center">
         <h2 className="text-2xl font-bold">Admin Panel</h2>
-        <button 
+        <button
           onClick={handleLogout}
           className="px-4 py-2 bg-white/10 rounded-lg text-sm hover:bg-white/20"
         >
@@ -593,7 +593,7 @@ function AdminPanel({ isAdmin, setIsAdmin, pendingSubmissions, teams, getTeamNam
                     <div key={sub.id} className="bg-white/5 p-3 rounded">
                       <div className="text-xs text-gray-500 mb-1">Submitted by: {sub.submitted_by}</div>
                       <div className="font-bold">{getTeamName(sub.team1_id)} {sub.team1_maps} - {sub.team2_maps} {getTeamName(sub.team2_id)}</div>
-                      <button 
+                      <button
                         onClick={() => approveSubmission(sub)}
                         className="mt-2 w-full py-1.5 bg-green-500/20 text-green-400 rounded text-sm font-semibold hover:bg-green-500/30"
                       >
@@ -628,13 +628,13 @@ function AdminPanel({ isAdmin, setIsAdmin, pendingSubmissions, teams, getTeamNam
                     </div>
                   </div>
                   <div className="flex gap-2">
-                    <button 
+                    <button
                       onClick={() => approveSubmission(sub)}
                       className="px-4 py-2 bg-green-500/20 text-green-400 rounded font-semibold hover:bg-green-500/30"
                     >
                       Force Approve
                     </button>
-                    <button 
+                    <button
                       onClick={() => deleteSubmission(sub)}
                       className="px-4 py-2 bg-red-500/20 text-red-400 rounded font-semibold hover:bg-red-500/30"
                     >
@@ -712,19 +712,19 @@ function AdminMatchList({ teams, getTeamName, onDataChange, season }) {
       .eq('season', season)
       .order('created_at', { ascending: false })
       .limit(20)
-    
+
     if (data) setMatches(data)
     setLoading(false)
   }
 
   const deleteMatch = async (matchId) => {
     if (!confirm('Are you sure you want to delete this match?')) return
-    
+
     const { error } = await supabase
       .from('matches')
       .delete()
       .eq('id', matchId)
-    
+
     if (!error) {
       fetchMatches()
       onDataChange()
@@ -849,7 +849,7 @@ function AdminQuickAdd({ teams, onSuccess, season, seasons }) {
         <div className="grid grid-cols-2 gap-4">
           <select
             value={division}
-            onChange={(e) => { setDivision(Number(e.target.value)); setTeam1Id(''); setTeam2Id(''); }}
+            onChange={(e) => { setDivision(Number(e.target.value)); setTeam1Id(''); setTeam2Id('') }}
             className="px-4 py-2 bg-[#1a1a2e] border border-white/10 rounded-lg text-white"
           >
             {divisions.map(div => (
@@ -865,8 +865,8 @@ function AdminQuickAdd({ teams, onSuccess, season, seasons }) {
           </select>
         </div>
         <div className="grid grid-cols-5 gap-2 items-center">
-          <select 
-            value={team1Id} 
+          <select
+            value={team1Id}
             onChange={(e) => setTeam1Id(e.target.value)}
             className="col-span-2 px-4 py-2 bg-[#1a1a2e] border border-white/10 rounded-lg text-white"
           >
@@ -882,8 +882,8 @@ function AdminQuickAdd({ teams, onSuccess, season, seasons }) {
               {[0,1,2,3,4].map(n => <option key={n} value={n}>{n}</option>)}
             </select>
           </div>
-          <select 
-            value={team2Id} 
+          <select
+            value={team2Id}
             onChange={(e) => setTeam2Id(e.target.value)}
             className="col-span-2 px-4 py-2 bg-[#1a1a2e] border border-white/10 rounded-lg text-white"
           >
@@ -891,7 +891,7 @@ function AdminQuickAdd({ teams, onSuccess, season, seasons }) {
             {divTeams.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
           </select>
         </div>
-        <button 
+        <button
           onClick={handleAdd}
           className="w-full py-3 bg-gradient-to-r from-cyan-500 to-blue-600 rounded-lg font-bold"
         >
@@ -917,7 +917,7 @@ function AdminStatsUpload({ teams, onSuccess, season, seasons }) {
   const parseFile = async (e) => {
     const selectedFile = e.target.files[0]
     if (!selectedFile) return
-    
+
     setFile(selectedFile)
     setParsing(true)
     setError(null)
@@ -963,12 +963,12 @@ function AdminStatsUpload({ teams, onSuccess, season, seasons }) {
       })
 
       const games = Object.values(gamesMap)
-      
+
       // Try to match teams by finding players in our database teams
       const allPlayers = games.flatMap(g => g.players)
       const team0Players = allPlayers.filter(p => p.haloTeam === games[0].team0Name)
       const team1Players = allPlayers.filter(p => p.haloTeam === games[0].team1Name)
-      
+
       // Get unique gamertags per team
       const team0Gamertags = [...new Set(team0Players.map(p => p.gamertag))]
       const team1Gamertags = [...new Set(team1Players.map(p => p.gamertag))]
@@ -979,7 +979,7 @@ function AdminStatsUpload({ teams, onSuccess, season, seasons }) {
         .select('player_gamertag, team_id')
         .eq('season', season)
         .in('team_id', divTeams.map(t => t.id))
-      
+
       // Build a map of gamertag -> team_id from historical data
       const gamertagToTeam = {}
       if (existingStats) {
@@ -992,36 +992,36 @@ function AdminStatsUpload({ teams, onSuccess, season, seasons }) {
       const findTeam = (gamertags) => {
         let bestMatch = null
         let bestMatchCount = 0
-        
+
         for (const team of divTeams) {
           const teamPlayers = team.players || []
           let matchCount = 0
-          
+
           for (const gt of gamertags) {
             const gtLower = gt.toLowerCase()
-            
+
             // Check historical player_stats first
             if (gamertagToTeam[gtLower] === team.id) {
               matchCount++
               continue
             }
-            
+
             // Fall back to team.players array
             const hasMatch = teamPlayers.some(tp => {
               const tpLower = tp.toLowerCase()
-              return tpLower === gtLower || 
-                     tpLower.includes(gtLower) || 
+              return tpLower === gtLower ||
+                     tpLower.includes(gtLower) ||
                      gtLower.includes(tpLower)
             })
             if (hasMatch) matchCount++
           }
-          
+
           if (matchCount > bestMatchCount) {
             bestMatchCount = matchCount
             bestMatch = team
           }
         }
-        
+
         return bestMatchCount >= 1 ? bestMatch : null
       }
 
@@ -1049,7 +1049,7 @@ function AdminStatsUpload({ teams, onSuccess, season, seasons }) {
     } catch (err) {
       setError('Failed to parse file: ' + err.message)
     }
-    
+
     setParsing(false)
   }
 
@@ -1076,13 +1076,13 @@ function AdminStatsUpload({ teams, onSuccess, season, seasons }) {
         .eq('week', week)
         .eq('team1_id', sortedIds[0])
         .eq('team2_id', sortedIds[1])
-      
+
       let match
-      
+
       if (existingMatches && existingMatches.length > 0) {
         // Use existing match - just add stats to it
         match = existingMatches[0]
-        
+
         // Delete any existing games/stats for this match (in case of re-upload)
         await supabase.from('games').delete().eq('match_id', match.id)
       } else {
@@ -1219,7 +1219,7 @@ function AdminStatsUpload({ teams, onSuccess, season, seasons }) {
         {preview && (
           <div className="bg-black/40 rounded-lg p-4 space-y-4">
             <div className="text-sm font-semibold">Preview</div>
-            
+
             {/* Team 0 (Left side) */}
             <div className="bg-white/5 rounded p-3 space-y-2">
               <div className="text-xs text-gray-500">Halo Team: {preview.team0Name}</div>
@@ -1280,7 +1280,7 @@ function AdminStatsUpload({ teams, onSuccess, season, seasons }) {
             <div className="text-xs text-gray-500 text-center">
               {preview.games.length} games • {preview.games.flatMap(g => g.players).length / preview.games.length} players per game
             </div>
-            
+
             <button
               onClick={uploadStats}
               disabled={!preview.matchedTeam0 || !preview.matchedTeam1 || preview.matchedTeam0.id === preview.matchedTeam1.id || parsing}
@@ -1377,26 +1377,50 @@ function LeafStatsUpload({ teams, onSuccess, showDivisionSelect = true, availabl
         }
       }
 
+      // Resolve the fixture before anything else, so the week and division come
+      // from the schedule rather than whichever week the form opened on. Two
+      // teams can meet more than once, so an unplayed fixture wins and the
+      // earliest week is the fallback.
+      let fixture = null
+      if (matchedTeam0 && matchedTeam1) {
+        const a = matchedTeam0.id
+        const b = matchedTeam1.id
+        const { data: pairFixtures } = await supabase
+          .from('fixtures')
+          .select('id, week, division, team1_id, team2_id, match_id')
+          .eq('season', season)
+          .or(`and(team1_id.eq.${a},team2_id.eq.${b}),and(team1_id.eq.${b},team2_id.eq.${a})`)
+          .order('week')
+        if (pairFixtures && pairFixtures.length) {
+          fixture = pairFixtures.find(f => !f.match_id) || pairFixtures[0]
+        }
+      }
+
       // Leaf could not tell us who the losing team was (a sweep, with no game
-      // pages to read). Suggest the opponent from this week's fixture instead
-      // of leaving it blank; the captain still has to confirm it.
+      // pages to read). Suggest the opponent from the fixture instead of
+      // leaving it blank; the captain still has to confirm it.
       let opponentFromFixture = false
       if (matchedTeam0 && !matchedTeam1 && (data.team1Gamertags || []).length === 0) {
         const { data: weekFixtures } = await supabase
           .from('fixtures')
-          .select('team1_id, team2_id')
+          .select('id, week, division, team1_id, team2_id, match_id')
           .eq('season', season)
           .eq('week', week)
           .or(`team1_id.eq.${matchedTeam0.id},team2_id.eq.${matchedTeam0.id}`)
         if (weekFixtures && weekFixtures.length === 1) {
-          const otherId = weekFixtures[0].team1_id === matchedTeam0.id ? weekFixtures[0].team2_id : weekFixtures[0].team1_id
+          fixture = weekFixtures[0]
+          const otherId = fixture.team1_id === matchedTeam0.id ? fixture.team2_id : fixture.team1_id
           matchedTeam1 = teams.find(t => t.id === otherId) || null
           opponentFromFixture = !!matchedTeam1
         }
       }
 
-      // Auto-detect division if both teams matched and in same division
-      if (matchedTeam0 && matchedTeam1 && matchedTeam0.division === matchedTeam1.division) {
+      // The schedule decides the week and division when there is a fixture.
+      if (fixture) {
+        setWeek(fixture.week)
+        setDivision(fixture.division)
+        setDetectedDivision(fixture.division)
+      } else if (matchedTeam0 && matchedTeam1 && matchedTeam0.division === matchedTeam1.division) {
         setDetectedDivision(matchedTeam0.division)
         setDivision(matchedTeam0.division)
       }
@@ -1406,6 +1430,7 @@ function LeafStatsUpload({ teams, onSuccess, showDivisionSelect = true, availabl
         matchedTeam0,
         matchedTeam1,
         opponentFromFixture,
+        fixture,
       })
     } catch (err) {
       setError(err.message)
@@ -1420,7 +1445,12 @@ function LeafStatsUpload({ teams, onSuccess, showDivisionSelect = true, availabl
       return
     }
 
-    const uploadDivision = division || detectedDivision || preview.matchedTeam0.division
+    // A fixture pins the week and division, so a re-upload cannot land on a
+    // different week and leave a second copy of the same series behind.
+    const uploadWeek = preview.fixture ? preview.fixture.week : week
+    const uploadDivision = preview.fixture
+      ? preview.fixture.division
+      : (division || detectedDivision || preview.matchedTeam0.division)
 
     if (!uploadDivision) {
       setError('Could not determine division. Please select manually.')
@@ -1431,27 +1461,27 @@ function LeafStatsUpload({ teams, onSuccess, showDivisionSelect = true, availabl
     setError(null)
 
     try {
-      console.log('Starting upload for division', uploadDivision, 'week', week)
+      console.log('Starting upload for division', uploadDivision, 'week', uploadWeek)
       console.log('Team 0:', preview.matchedTeam0.name, preview.matchedTeam0.id)
       console.log('Team 1:', preview.matchedTeam1.name, preview.matchedTeam1.id)
 
       // Check for existing match fixture (check BOTH team orders)
       const team0Id = preview.matchedTeam0.id
       const team1Id = preview.matchedTeam1.id
-      
+
       const { data: existingMatches, error: findError } = await supabase
         .from('matches')
         .select('id, team1_id, team2_id, team1_maps, team2_maps')
         .eq('season', season)
         .eq('division', uploadDivision)
-        .eq('week', week)
+        .eq('week', uploadWeek)
         .or(`and(team1_id.eq.${team0Id},team2_id.eq.${team1Id}),and(team1_id.eq.${team1Id},team2_id.eq.${team0Id})`)
 
       if (findError) {
         console.error('Error finding existing match:', findError)
         throw new Error('Failed to check for existing fixture: ' + findError.message)
       }
-      
+
       console.log('Existing matches found:', existingMatches?.length || 0, existingMatches)
 
       let match
@@ -1462,30 +1492,30 @@ function LeafStatsUpload({ teams, onSuccess, showDivisionSelect = true, availabl
         // Figure out which order the teams are in the fixture
         isTeam0First = match.team1_id === team0Id
         console.log('Updating existing match:', match.id, 'isTeam0First:', isTeam0First)
-        
+
         // Delete existing stats
         const { error: deleteStatsError } = await supabase.from('player_stats').delete().eq('match_id', match.id)
         if (deleteStatsError) {
           console.warn('Error deleting player_stats (may be empty):', deleteStatsError)
         }
-        
+
         const { error: deleteGamesError } = await supabase.from('games').delete().eq('match_id', match.id)
         if (deleteGamesError) {
           console.warn('Error deleting games (may be empty):', deleteGamesError)
         }
-        
+
         // Update match scores
         const updateData = {
           team1_maps: isTeam0First ? preview.team0Wins : preview.team1Wins,
           team2_maps: isTeam0First ? preview.team1Wins : preview.team0Wins,
         }
         console.log('Updating match with:', updateData)
-        
+
         const { error: updateError } = await supabase
           .from('matches')
           .update(updateData)
           .eq('id', match.id)
-        
+
         if (updateError) {
           console.error('Error updating match:', updateError)
           throw new Error('Failed to update match scores: ' + updateError.message)
@@ -1497,7 +1527,7 @@ function LeafStatsUpload({ teams, onSuccess, showDivisionSelect = true, availabl
         isTeam0First = true
         const insertData = {
           division: uploadDivision,
-          week,
+          week: uploadWeek,
           team1_id: team0Id,
           team2_id: team1Id,
           team1_maps: preview.team0Wins,
@@ -1506,7 +1536,7 @@ function LeafStatsUpload({ teams, onSuccess, showDivisionSelect = true, availabl
           season,
         }
         console.log('Inserting new match:', insertData)
-        
+
         const { data: newMatch, error: matchError } = await supabase.from('matches').insert(insertData).select().single()
 
         if (matchError) {
@@ -1515,6 +1545,16 @@ function LeafStatsUpload({ teams, onSuccess, showDivisionSelect = true, availabl
         }
         match = newMatch
         console.log('New match created:', match.id)
+      }
+
+      // Point the scheduled fixture at this match so the next upload updates it
+      // instead of creating another copy.
+      if (preview.fixture) {
+        const { error: fixtureError } = await supabase
+          .from('fixtures')
+          .update({ match_id: match.id })
+          .eq('id', preview.fixture.id)
+        if (fixtureError) console.warn('Could not link fixture:', fixtureError)
       }
 
       // Create game records
@@ -1539,7 +1579,7 @@ function LeafStatsUpload({ teams, onSuccess, showDivisionSelect = true, availabl
           season,
         }
         console.log(`Game ${i + 1}:`, gameData)
-        
+
         const { data: gameRecord, error: gameError } = await supabase.from('games').insert(gameData).select().single()
 
         if (gameError) {
@@ -1552,7 +1592,7 @@ function LeafStatsUpload({ teams, onSuccess, showDivisionSelect = true, availabl
           const gtLower = p.gamertag.toLowerCase()
           const team0Players = (preview.matchedTeam0?.players || []).map(pl => pl.toLowerCase())
           const team1Players = (preview.matchedTeam1?.players || []).map(pl => pl.toLowerCase())
-          
+
           let playerTeam
           if (team0Players.some(tp => tp.includes(gtLower) || gtLower.includes(tp))) {
             playerTeam = preview.matchedTeam0
@@ -1687,7 +1727,13 @@ function LeafStatsUpload({ teams, onSuccess, showDivisionSelect = true, availabl
                 </span>
               )}
             </div>
-            
+
+            {preview.fixture && (
+              <div className="text-xs bg-green-500/10 border border-green-500/30 text-green-300 rounded p-2">
+                Week {preview.fixture.week}, Division {preview.fixture.division} taken from the scheduled fixture. This upload updates that match rather than creating a new one.
+              </div>
+            )}
+
             {preview.statsUnavailable && (
               <div className="text-xs bg-yellow-500/10 border border-yellow-500/30 text-yellow-300 rounded p-2">
                 Leaf is not sharing per-player stats for this scrim, so only the map results will be recorded. Please check both teams below are correct before uploading.
@@ -1796,7 +1842,7 @@ function LeafStatsUpload({ teams, onSuccess, showDivisionSelect = true, availabl
                 </div>
               ))}
             </div>
-            
+
             <button
               onClick={uploadStats}
               disabled={!preview.matchedTeam0 || !preview.matchedTeam1 || preview.matchedTeam0.id === preview.matchedTeam1.id || loading}
